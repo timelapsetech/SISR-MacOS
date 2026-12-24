@@ -198,8 +198,8 @@ struct DeflickerSection: View {
                 }
                 .disabled(!project.hasSequence)
                 Text(controller.isStale(for: project)
-                     ? "Crop, grade, or in/out changed since the last analysis."
-                     : "Measures every frame so the viewer previews the correction and the curve shows what changes. Render analyzes automatically if needed.")
+                     ? "Crop, grade, output size, or in/out changed since the last analysis."
+                     : "Measures every frame so the viewer previews the correction and the curve shows what changes. Later renders reuse this analysis. Strength, mode, and other deflicker controls only recompute the correction.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

@@ -5,6 +5,7 @@ struct RenderFooter: View {
     var project: SequenceProject
     @Bindable var renderController: RenderController
     var frameCache: FrameCache
+    var deflicker: DeflickerController
     var isExportingStill: Bool = false
     var exportFrame: () -> Void = {}
 
@@ -29,7 +30,11 @@ struct RenderFooter: View {
                     }
 
                     Button {
-                        renderController.start(project: project, frameCache: frameCache)
+                        renderController.start(
+                            project: project,
+                            frameCache: frameCache,
+                            deflicker: deflicker
+                        )
                     } label: {
                         Label("Render", systemImage: "film")
                             .frame(maxWidth: .infinity)

@@ -345,4 +345,136 @@ struct DeflickerTests {
         #expect(probe.finished)
         #expect(!probe.sawDeflicker)
     }
+
+    @Test func analysisKeyIgnoresSolverSettings() throws {
+        let root = try TestSupport.makeTempDir(prefix: "sisr-deflicker-key")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sequenceDir = root.appendingPathComponent("seq", isDirectory: true)
+        try FileManager.default.createDirectory(at: sequenceDir, withIntermediateDirectories: true)
+        let spec = try TestSupport.writeSolidSequence(
+            directory: sequenceDir, frameCount: 3, width: 32, height: 18, red: 0.3, green: 0.3, blue: 0.3
+        )
+        var snapshot = TestSupport.renderSnapshot(
+            sequence: spec,
+            sourceSize: CGSize(width: 32, height: 18),
+            outputSize: PixelSize(width: 32, height: 18),
+            codec: .h264,
+            outputDirectory: root,
+            adjustments: Adjustments(deflicker: DeflickerSettings(enabled: true, strength: 0.4))
+        )
+        let first = try #require(DeflickerAnalysisKey(project: snapshot))
+        snapshot.adjustments.deflicker.strength = 1
+        snapshot.adjustments.deflicker.windowSize = 31
+        snapshot.adjustments.deflicker.metering = .ignoreSky
+        snapshot.adjustments.deflicker.localGrid = .fine
+        let second = try #require(DeflickerAnalysisKey(project: snapshot))
+        #expect(first == second)
+
+        snapshot.adjustments.color.exposure = 0.5
+        let graded = try #require(DeflickerAnalysisKey(project: snapshot))
+        #expect(first != graded)
+    }
+
+    @Test func analysisCoversSubsetRange() {
+        let key = DeflickerAnalysisKey(
+            directoryPath: "/tmp/seq",
+            frameCount: 6,
+            crop: .fullFrame,
+            color: .identity,
+            detail: .identity,
+            outputSize: PixelSize(width: 32, height: 18)
+        )
+        let analysis = DeflickerAnalysis(
+            key: key,
+            startIndex: 1,
+            stats: Array(repeating: DeflickerAnalyzer.neutralStats, count: 4)
+        )
+        let subset = analysis.stats(for: TimelineRange(inIndex: 2, outIndex: 3), key: key)
+        #expect(subset?.count == 2)
+        #expect(analysis.stats(for: TimelineRange(inIndex: 0, outIndex: 3), key: key) == nil)
+    }
+
+    @Test func renderCachesAnalysisForLaterRenders() async throws {
+        let root = try TestSupport.makeTempDir(prefix: "sisr-deflicker-reuse")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sequenceDir = root.appendingPathComponent("seq", isDirectory: true)
+        let outputDir = root.appendingPathComponent("out", isDirectory: true)
+        try FileManager.default.createDirectory(at: sequenceDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+        let spec = try TestSupport.writeSolidSequence(
+            directory: sequenceDir, frameCount: 4, width: 64, height: 36, red: 0.35, green: 0.4, blue: 0.45
+        )
+        let output = PixelSize(width: 64, height: 36)
+        var snapshot = TestSupport.renderSnapshot(
+            sequence: spec,
+            sourceSize: CGSize(width: 64, height: 36),
+            outputSize: output,
+            codec: .h264,
+            outputDirectory: outputDir,
+            adjustments: Adjustments(deflicker: DeflickerSettings(enabled: true, windowSize: 3)),
+            outputBaseName: "first"
+        )
+
+        let firstProbe = TestSupport.ProgressProbe()
+        let box = TestSupport.AnalysisBox()
+        _ = try await Renderer().render(
+            project: snapshot,
+            progress: firstProbe.handler,
+            onDeflickerAnalysis: box.handler
+        )
+        #expect(firstProbe.sawDeflicker)
+        let cached = try #require(box.value)
+
+        snapshot.render.outputBaseName = "second"
+        snapshot.adjustments.deflicker.strength = 0.5
+        snapshot.deflickerAnalysis = cached
+        let secondProbe = TestSupport.ProgressProbe()
+        _ = try await Renderer().render(project: snapshot, progress: secondProbe.handler)
+        #expect(secondProbe.finished)
+        #expect(!secondProbe.sawDeflicker)
+
+        snapshot.render.outputBaseName = "third"
+        snapshot.adjustments.color.exposure = 0.4
+        let thirdProbe = TestSupport.ProgressProbe()
+        _ = try await Renderer().render(project: snapshot, progress: thirdProbe.handler)
+        #expect(thirdProbe.finished)
+        #expect(thirdProbe.sawDeflicker)
+    }
+
+    @Test func stillRenderReusesMatchingAnalysis() async throws {
+        let root = try TestSupport.makeTempDir(prefix: "sisr-deflicker-still-cache")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sequenceDir = root.appendingPathComponent("seq", isDirectory: true)
+        try FileManager.default.createDirectory(at: sequenceDir, withIntermediateDirectories: true)
+        let spec = try TestSupport.writeSolidSequence(
+            directory: sequenceDir, frameCount: 3, width: 64, height: 36, red: 0.4, green: 0.4, blue: 0.4
+        )
+        var snapshot = TestSupport.renderSnapshot(
+            sequence: spec,
+            sourceSize: CGSize(width: 64, height: 36),
+            outputSize: PixelSize(width: 64, height: 36),
+            codec: .h264,
+            outputDirectory: root,
+            adjustments: Adjustments(deflicker: DeflickerSettings(enabled: true, windowSize: 3))
+        )
+        let firstProbe = TestSupport.ProgressProbe()
+        let box = TestSupport.AnalysisBox()
+        _ = try await Renderer().renderStill(
+            project: snapshot,
+            sequenceIndex: 1,
+            progress: firstProbe.handler,
+            onDeflickerAnalysis: box.handler
+        )
+        #expect(firstProbe.sawDeflicker)
+        snapshot.deflickerAnalysis = box.value
+        #expect(snapshot.deflickerAnalysis != nil)
+
+        let secondProbe = TestSupport.ProgressProbe()
+        _ = try await Renderer().renderStill(
+            project: snapshot,
+            sequenceIndex: 1,
+            progress: secondProbe.handler
+        )
+        #expect(!secondProbe.sawDeflicker)
+    }
 }

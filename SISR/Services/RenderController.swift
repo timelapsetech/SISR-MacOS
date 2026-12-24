@@ -26,7 +26,7 @@ final class RenderController {
     func start(
         project: SequenceProject,
         frameCache: FrameCache? = nil,
-        deflickerAnalysis: DeflickerAnalysis? = nil
+        deflicker: DeflickerController? = nil
     ) {
         guard !isRendering, project.hasSequence else { return }
 
@@ -46,15 +46,26 @@ final class RenderController {
         pendingProgress = nil
         publishTask?.cancel()
         frameCache?.pauseForRender()
-        let snapshot = SequenceProjectSnapshot(from: project, deflickerAnalysis: deflickerAnalysis)
+        let snapshot = SequenceProjectSnapshot(
+            from: project,
+            deflickerAnalysis: deflicker?.matchingAnalysis(for: project)
+        )
 
         renderTask = Task { [renderer, self] in
             do {
-                let url = try await renderer.render(project: snapshot) { prog in
-                    Task { @MainActor in
-                        self.enqueueProgress(prog)
+                let url = try await renderer.render(
+                    project: snapshot,
+                    progress: { prog in
+                        Task { @MainActor in
+                            self.enqueueProgress(prog)
+                        }
+                    },
+                    onDeflickerAnalysis: { analysis in
+                        Task { @MainActor in
+                            deflicker?.adopt(analysis, project: project)
+                        }
                     }
-                }
+                )
                 await MainActor.run {
                     self.publishTask?.cancel()
                     self.isRendering = false

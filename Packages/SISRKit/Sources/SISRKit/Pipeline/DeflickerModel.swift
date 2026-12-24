@@ -148,6 +148,9 @@ public struct DeflickerCorrection: Equatable, Sendable {
 }
 
 /// Identifies what a measurement depends on so cached stats can be reused safely.
+/// Solver-only deflicker controls (strength, window, metering, and the rest of
+/// `DeflickerSettings`) are omitted: analysis already records every metering
+/// region, the regional grid, and camera exposure, so those knobs only re-solve.
 public struct DeflickerAnalysisKey: Equatable, Sendable {
     public var directoryPath: String
     public var frameCount: Int

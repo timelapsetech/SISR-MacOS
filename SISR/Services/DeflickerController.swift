@@ -33,9 +33,24 @@ final class DeflickerController {
 
     /// True when stats exist but no longer match the crop / grade / range.
     func isStale(for project: SequenceProject) -> Bool {
-        guard let analysis else { return false }
-        guard let (key, range) = Self.keyAndRange(project) else { return true }
-        return analysis.stats(for: range, key: key) == nil
+        guard analysis != nil else { return false }
+        return matchingAnalysis(for: project) == nil
+    }
+
+    /// Cached measurements that still cover this project's crop, grade, output, and in/out.
+    func matchingAnalysis(for project: SequenceProject) -> DeflickerAnalysis? {
+        guard let analysis,
+              let (key, range) = Self.keyAndRange(project),
+              analysis.stats(for: range, key: key) != nil
+        else { return nil }
+        return analysis
+    }
+
+    /// Keep measurements from a manual analyze or from a render / still that had to measure.
+    func adopt(_ analysis: DeflickerAnalysis, project: SequenceProject) {
+        guard project.hasSequence else { return }
+        self.analysis = analysis
+        refresh(project: project)
     }
 
     func correction(at sequenceIndex: Int) -> DeflickerCorrection? {

@@ -17,7 +17,7 @@ final class StillExportController {
 
     func exportPlayhead(
         project: SequenceProject,
-        deflickerAnalysis: DeflickerAnalysis?
+        deflicker: DeflickerController?
     ) {
         guard !isExporting, project.hasSequence else { return }
         let sequenceIndex = project.playheadIndex
@@ -31,7 +31,10 @@ final class StillExportController {
         completedURL = nil
         statusMessage = "Exporting frame…"
 
-        let snapshot = SequenceProjectSnapshot(from: project, deflickerAnalysis: deflickerAnalysis)
+        let snapshot = SequenceProjectSnapshot(
+            from: project,
+            deflickerAnalysis: deflicker?.matchingAnalysis(for: project)
+        )
         let accessingDestination = url.startAccessingSecurityScopedResource()
         let sourceAccess = startSourceAccess(project: project)
         exportTask = Task { [renderer, self] in
@@ -47,14 +50,20 @@ final class StillExportController {
                     sequenceIndex: sequenceIndex,
                     to: url,
                     format: choice.format,
-                    quality: choice.quality
-                ) { prog in
-                    Task { @MainActor in
-                        if let status = prog.statusMessage {
-                            self.statusMessage = status
+                    quality: choice.quality,
+                    progress: { prog in
+                        Task { @MainActor in
+                            if let status = prog.statusMessage {
+                                self.statusMessage = status
+                            }
+                        }
+                    },
+                    onDeflickerAnalysis: { analysis in
+                        Task { @MainActor in
+                            deflicker?.adopt(analysis, project: project)
                         }
                     }
-                }
+                )
                 await MainActor.run {
                     self.isExporting = false
                     self.statusMessage = nil

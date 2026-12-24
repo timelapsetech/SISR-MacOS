@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Deflicker analysis cache** — a manual Analyze, or the automatic analysis before a render or still export, is kept for later renders of the same sequence. Re-analysis runs when the crop, grade, output size, in/out, or source sequence changes. Strength, mode, and other deflicker controls reuse the measurements and only recompute corrections.
+
 ## [1.3.0] - 2026-12-23
 
 ### Added

@@ -6,6 +6,7 @@ struct SidebarView: View {
     @Bindable var project: SequenceProject
     @Bindable var renderController: RenderController
     var frameCache: FrameCache
+    var deflicker: DeflickerController
     var isExportingStill: Bool = false
     var exportFrame: () -> Void = {}
     @Environment(RecentDocumentsStore.self) private var recent
@@ -27,6 +28,7 @@ struct SidebarView: View {
                 project: project,
                 renderController: renderController,
                 frameCache: frameCache,
+                deflicker: deflicker,
                 isExportingStill: isExportingStill,
                 exportFrame: exportFrame
             )

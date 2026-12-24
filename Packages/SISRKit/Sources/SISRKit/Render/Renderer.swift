@@ -14,7 +14,8 @@ public actor Renderer {
 
     public func render(
         project: SequenceProjectSnapshot,
-        progress: @Sendable @escaping (RenderProgress) -> Void
+        progress: @Sendable @escaping (RenderProgress) -> Void,
+        onDeflickerAnalysis: (@Sendable (DeflickerAnalysis) -> Void)? = nil
     ) async throws -> URL {
         cancelFlag = false
 
@@ -88,7 +89,8 @@ public actor Renderer {
             pipeline: pipeline,
             start: start,
             progress: progress,
-            emitCancelled: { emit(done: 0, cancelled: true) }
+            emitCancelled: { emit(done: 0, cancelled: true) },
+            onDeflickerAnalysis: onDeflickerAnalysis
         )
 
         if settings.codec == .gif {
@@ -264,7 +266,8 @@ public actor Renderer {
     public func renderStill(
         project: SequenceProjectSnapshot,
         sequenceIndex: Int,
-        progress: @Sendable @escaping (RenderProgress) -> Void = { _ in }
+        progress: @Sendable @escaping (RenderProgress) -> Void = { _ in },
+        onDeflickerAnalysis: (@Sendable (DeflickerAnalysis) -> Void)? = nil
     ) async throws -> CGImage {
         cancelFlag = false
 
@@ -307,7 +310,8 @@ public actor Renderer {
                         framesTotal: 1,
                         isCancelled: true
                     ))
-                }
+                },
+                onDeflickerAnalysis: onDeflickerAnalysis
             )
             let offset = sequenceIndex - range.inIndex
             if corrections.indices.contains(offset) {
@@ -353,12 +357,14 @@ public actor Renderer {
         to url: URL,
         format: StillImageFormat? = nil,
         quality: Double = 0.92,
-        progress: @Sendable @escaping (RenderProgress) -> Void = { _ in }
+        progress: @Sendable @escaping (RenderProgress) -> Void = { _ in },
+        onDeflickerAnalysis: (@Sendable (DeflickerAnalysis) -> Void)? = nil
     ) async throws -> URL {
         let image = try await renderStill(
             project: project,
             sequenceIndex: sequenceIndex,
-            progress: progress
+            progress: progress,
+            onDeflickerAnalysis: onDeflickerAnalysis
         )
         let resolvedFormat = format ?? StillImageFormat.inferred(from: url)
         return try StillWriter.write(image, to: url, format: resolvedFormat, quality: quality)
@@ -371,7 +377,8 @@ public actor Renderer {
         pipeline: FramePipeline,
         start: Date,
         progress: @Sendable @escaping (RenderProgress) -> Void,
-        emitCancelled: () -> Void
+        emitCancelled: () -> Void,
+        onDeflickerAnalysis: (@Sendable (DeflickerAnalysis) -> Void)? = nil
     ) async throws -> [DeflickerCorrection] {
         let rangeFrameCount = rangeFrames.count
         var corrections = Array(
@@ -383,11 +390,15 @@ public actor Renderer {
 
         let key = DeflickerAnalysisKey(project: project)
         var stats: [DeflickerFrameStats]?
-        if let key, let cached = project.deflickerAnalysis {
+        var analysis = project.deflickerAnalysis
+        if let key, let cached = analysis {
             stats = cached.stats(for: range, key: key)
+            if stats == nil {
+                analysis = nil
+            }
         }
         if stats == nil {
-            stats = try await analyzeDeflicker(
+            let measured = try await analyzeDeflicker(
                 project: project,
                 urls: rangeFrames.map(\.url),
                 start: start,
@@ -399,6 +410,13 @@ public actor Renderer {
                 throw RenderError.cancelled
             }
             pipeline.clearCaches()
+            stats = measured
+            if let key {
+                analysis = DeflickerAnalysis(key: key, startIndex: range.inIndex, stats: measured)
+            }
+        }
+        if let analysis {
+            onDeflickerAnalysis?(analysis)
         }
         let solution = DeflickerSolver.solve(
             stats: stats ?? [],

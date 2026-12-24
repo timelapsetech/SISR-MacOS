@@ -53,6 +53,29 @@ enum TestSupport {
         }
     }
 
+    /// Thread-safe sink for deflicker analysis produced or reused by a render.
+    final class AnalysisBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _value: DeflickerAnalysis?
+
+        var value: DeflickerAnalysis? {
+            lock.lock(); defer { lock.unlock() }
+            return _value
+        }
+
+        func store(_ analysis: DeflickerAnalysis) {
+            lock.lock()
+            _value = analysis
+            lock.unlock()
+        }
+
+        var handler: @Sendable (DeflickerAnalysis) -> Void {
+            { [self] analysis in
+                self.store(analysis)
+            }
+        }
+    }
+
     struct RGBA: Equatable {
         var r: UInt8
         var g: UInt8

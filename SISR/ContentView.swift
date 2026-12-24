@@ -92,6 +92,7 @@ struct ContentView: View {
                 project: project,
                 renderController: renderController,
                 frameCache: frameCache,
+                deflicker: deflicker,
                 isExportingStill: stillExport.isExporting,
                 exportFrame: exportCurrentFrame
             )
@@ -173,7 +174,7 @@ struct ContentView: View {
                 renderController.start(
                     project: project,
                     frameCache: frameCache,
-                    deflickerAnalysis: deflicker.analysis
+                    deflicker: deflicker
                 )
             } label: {
                 Label("Render", systemImage: "film")
@@ -238,7 +239,7 @@ struct ContentView: View {
     private func exportCurrentFrame() {
         stillExport.exportPlayhead(
             project: project,
-            deflickerAnalysis: deflicker.analysis
+            deflicker: deflicker
         )
     }
 
@@ -322,7 +323,7 @@ private struct ProjectSessionNotificationsModifier: ViewModifier {
                 renderController.start(
                     project: project,
                     frameCache: frameCache,
-                    deflickerAnalysis: deflicker.analysis
+                    deflicker: deflicker
                 )
             }
             .onReceive(NotificationCenter.default.publisher(for: .sisrExportFrame)) { _ in
