@@ -16,6 +16,8 @@ final class DeflickerController {
     private(set) var solutionRange: TimelineRange?
     /// Bumps whenever `solution` changes (cheap equality for views).
     private(set) var solutionVersion = 0
+    /// Bumps whenever cached measurements are adopted, replaced, or cleared.
+    private(set) var analysisVersion = 0
 
     private var analyzeTask: Task<Void, Never>?
     private var solveTask: Task<Void, Never>?
@@ -50,6 +52,26 @@ final class DeflickerController {
     func adopt(_ analysis: DeflickerAnalysis, project: SequenceProject) {
         guard project.hasSequence else { return }
         self.analysis = analysis
+        analysisVersion &+= 1
+        project.workspaceAnalysis = analysis
+        refresh(project: project)
+    }
+
+    /// Restore a shot's (or workspace) saved analysis, or clear stats when none match.
+    func applySavedAnalysis(_ analysis: DeflickerAnalysis?, for project: SequenceProject) {
+        cancelAnalysis()
+        guard let analysis else {
+            self.analysis = nil
+            analysisVersion &+= 1
+            project.workspaceAnalysis = nil
+            refresh(project: project)
+            return
+        }
+        let path = project.sequence?.directory.path ?? analysis.key.directoryPath
+        let rebased = analysis.rebased(toDirectoryPath: path)
+        self.analysis = rebased
+        analysisVersion &+= 1
+        project.workspaceAnalysis = rebased
         refresh(project: project)
     }
 
@@ -88,7 +110,10 @@ final class DeflickerController {
                     isCancelled: { Task.isCancelled }
                 )
                 guard let self, !Task.isCancelled else { return }
-                self.analysis = DeflickerAnalysis(key: key, startIndex: range.inIndex, stats: stats)
+                let measured = DeflickerAnalysis(key: key, startIndex: range.inIndex, stats: stats)
+                self.analysis = measured
+                self.analysisVersion &+= 1
+                project.workspaceAnalysis = measured
                 self.isAnalyzing = false
                 self.refresh(project: project)
             } catch {
@@ -108,6 +133,7 @@ final class DeflickerController {
         cancelAnalysis()
         solveTask?.cancel()
         analysis = nil
+        analysisVersion &+= 1
         solvedInputs = nil
         setSolution(nil, range: nil)
     }

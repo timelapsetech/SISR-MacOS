@@ -22,6 +22,42 @@ enum BookmarkStore {
         return (url, accessing)
     }
 
+    /// Holds security-scoped access for the open sequence folder and optional `.sisrproj` file.
+    @MainActor
+    final class SessionAccess {
+        private var urls: [URL] = []
+
+        func replace(sequence: URL?, startedSequence: Bool, projectFile: URL?, startedProject: Bool) {
+            release()
+            if let sequence, startedSequence {
+                urls.append(sequence)
+            }
+            if let projectFile, startedProject {
+                urls.append(projectFile)
+            }
+        }
+
+        func hold(_ url: URL, started: Bool) {
+            guard started else { return }
+            if !urls.contains(url) {
+                urls.append(url)
+            }
+        }
+
+        func release() {
+            for url in urls {
+                url.stopAccessingSecurityScopedResource()
+            }
+            urls.removeAll()
+        }
+
+        deinit {
+            for url in urls {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+    }
+
     /// Keeps security-scoped source + output folders alive for the duration of a render.
     @MainActor
     final class RenderAccess {
@@ -97,6 +133,11 @@ enum BookmarkStore {
     }
 }
 
+enum RecentKind: String, Codable, Sendable {
+    case sequence
+    case project
+}
+
 @Observable
 final class RecentDocumentsStore {
     private(set) var recent: [RecentItem] = []
@@ -108,23 +149,60 @@ final class RecentDocumentsStore {
         var path: String
         var bookmark: Data?
         var displayName: String
+        var kind: RecentKind
+        var shotCount: Int?
+
+        init(
+            path: String,
+            bookmark: Data?,
+            displayName: String,
+            kind: RecentKind = .sequence,
+            shotCount: Int? = nil
+        ) {
+            self.path = path
+            self.bookmark = bookmark
+            self.displayName = displayName
+            self.kind = kind
+            self.shotCount = shotCount
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case path, bookmark, displayName, kind, shotCount
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            path = try c.decode(String.self, forKey: .path)
+            bookmark = try c.decodeIfPresent(Data.self, forKey: .bookmark)
+            displayName = try c.decode(String.self, forKey: .displayName)
+            kind = try c.decodeIfPresent(RecentKind.self, forKey: .kind) ?? .sequence
+            shotCount = try c.decodeIfPresent(Int.self, forKey: .shotCount)
+        }
     }
 
     init() {
         load()
     }
 
-    func add(url: URL, bookmark: Data?) {
+    func add(url: URL, bookmark: Data?, kind: RecentKind = .sequence, shotCount: Int? = nil) {
         let item = RecentItem(
             path: url.path,
             bookmark: bookmark,
-            displayName: url.lastPathComponent
+            displayName: url.lastPathComponent,
+            kind: kind,
+            shotCount: shotCount
         )
         recent.removeAll { $0.path == item.path }
         recent.insert(item, at: 0)
         if recent.count > limit {
             recent = Array(recent.prefix(limit))
         }
+        save()
+    }
+
+    func updateShotCount(path: String, shotCount: Int) {
+        guard let index = recent.firstIndex(where: { $0.path == path }) else { return }
+        recent[index].shotCount = shotCount
         save()
     }
 

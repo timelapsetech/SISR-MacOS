@@ -28,6 +28,9 @@ public struct TimelineRange: Codable, Equatable, Sendable {
 
 /// Persisted / transferable project state for one image sequence.
 public struct SequenceProjectState: Codable, Equatable, Sendable {
+    public static let currentSchemaVersion = 2
+
+    public var schemaVersion: Int
     public var crop: CropState
     public var adjustments: Adjustments
     public var render: RenderSettings
@@ -35,16 +38,24 @@ public struct SequenceProjectState: Codable, Equatable, Sendable {
     public var playheadIndex: Int
     public var sourceBookmark: Data?
     public var sourcePath: String?
+    public var projectName: String?
+    public var shots: [Shot]
+    public var activeShotID: UUID?
 
     public init(
+        schemaVersion: Int = SequenceProjectState.currentSchemaVersion,
         crop: CropState = .fullFrame,
         adjustments: Adjustments = .identity,
         render: RenderSettings = .default,
         timeline: TimelineRange = TimelineRange(),
         playheadIndex: Int = 0,
         sourceBookmark: Data? = nil,
-        sourcePath: String? = nil
+        sourcePath: String? = nil,
+        projectName: String? = nil,
+        shots: [Shot] = [],
+        activeShotID: UUID? = nil
     ) {
+        self.schemaVersion = schemaVersion
         self.crop = crop
         self.adjustments = adjustments
         self.render = render
@@ -52,6 +63,29 @@ public struct SequenceProjectState: Codable, Equatable, Sendable {
         self.playheadIndex = playheadIndex
         self.sourceBookmark = sourceBookmark
         self.sourcePath = sourcePath
+        self.projectName = projectName
+        self.shots = shots
+        self.activeShotID = activeShotID
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, crop, adjustments, render, timeline, playheadIndex
+        case sourceBookmark, sourcePath, projectName, shots, activeShotID
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+        crop = try c.decode(CropState.self, forKey: .crop)
+        adjustments = try c.decode(Adjustments.self, forKey: .adjustments)
+        render = try c.decode(RenderSettings.self, forKey: .render)
+        timeline = try c.decode(TimelineRange.self, forKey: .timeline)
+        playheadIndex = try c.decodeIfPresent(Int.self, forKey: .playheadIndex) ?? 0
+        sourceBookmark = try c.decodeIfPresent(Data.self, forKey: .sourceBookmark)
+        sourcePath = try c.decodeIfPresent(String.self, forKey: .sourcePath)
+        projectName = try c.decodeIfPresent(String.self, forKey: .projectName)
+        shots = try c.decodeIfPresent([Shot].self, forKey: .shots) ?? []
+        activeShotID = try c.decodeIfPresent(UUID.self, forKey: .activeShotID)
     }
 }
 
@@ -71,14 +105,42 @@ public final class SequenceProject {
     public var loadError: String?
     public var frameDates: [String] = []
 
+    /// Named shots saved for the open sequence.
+    public var shots: [Shot] = []
+    /// Currently recalled shot, or `nil` in free-edit mode.
+    public var activeShotID: UUID?
+    /// Display name when a `.sisrproj` file is linked.
+    public var projectName: String?
+    /// Linked portable project file, if any.
+    public var projectFileURL: URL?
+    /// In-memory deflicker analyses keyed by shot id, restored on recall.
+    public var shotAnalyses: [UUID: DeflickerAnalysis] = [:]
+    /// Live workspace analysis (free-edit or last measured), persisted as a sidecar.
+    public var workspaceAnalysis: DeflickerAnalysis?
+
     public init() {}
 
     public var hasSequence: Bool { sequence != nil }
 
     public var frameCount: Int { sequence?.frameCount ?? 0 }
 
+    public var activeShot: Shot? {
+        guard let activeShotID else { return nil }
+        return shots.first { $0.id == activeShotID }
+    }
+
+    public var activeShotName: String? {
+        activeShot?.name
+    }
+
+    /// Burn the active shot name when the overlay toggle is on.
+    public var shouldShowShotNameOverlay: Bool {
+        render.showShotNameOverlay && !(activeShotName ?? "").isEmpty
+    }
+
     public var displayTitle: String {
-        sequence?.displayName ?? "SISR"
+        if let projectName, !projectName.isEmpty { return projectName }
+        return sequence?.displayName ?? "SISR"
     }
 
     public var subtitle: String {
@@ -86,7 +148,44 @@ public final class SequenceProject {
         let nf = NumberFormatter()
         nf.numberStyle = .decimal
         let frames = nf.string(from: NSNumber(value: sequence.frameCount)) ?? "\(sequence.frameCount)"
-        return "\(frames) frames · \(Int(sourceSize.width))×\(Int(sourceSize.height))"
+        var line = "\(frames) frames · \(Int(sourceSize.width))×\(Int(sourceSize.height))"
+        if let name = activeShotName {
+            line += " · Shot: \(name)"
+        }
+        return line
+    }
+
+    public var currentShotSettings: ShotSettings {
+        ShotSettings(from: self)
+    }
+
+    public func isActiveShotModified(currentAnalysis: DeflickerAnalysis?) -> Bool {
+        guard let shot = activeShot else { return false }
+        if shot.settings.hasMeaningfulDifferences(from: currentShotSettings) {
+            return true
+        }
+        let saved = shotAnalyses[shot.id]
+        if saved != currentAnalysis { return true }
+        if shot.hasSavedDeflickerAnalysis != (currentAnalysis != nil) { return true }
+        return false
+    }
+
+    public func nextSuggestedShotName() -> String {
+        ShotNaming.nextDefaultName(existing: shots.map(\.name))
+    }
+
+    /// Default name when branching a modified shot into a new saved shot.
+    public func nextSaveAsNewShotName() -> String {
+        guard let name = activeShotName, !name.isEmpty else {
+            return nextSuggestedShotName()
+        }
+        var copyName = "\(name) copy"
+        var n = 2
+        while ShotNaming.isDuplicate(copyName, existing: shots.map(\.name)) {
+            copyName = "\(name) copy \(n)"
+            n += 1
+        }
+        return copyName
     }
 
     /// Pixel size of the source after flip/90° orientation (matches the render pipeline).
@@ -149,7 +248,142 @@ public final class SequenceProject {
         previewOutputFull = false
         loadError = nil
         crop = .fullFrame
+        shots = []
+        activeShotID = nil
+        projectName = nil
+        projectFileURL = nil
+        shotAnalyses = [:]
+        workspaceAnalysis = nil
         // Keep adjustments / render prefs so the next open feels continuous.
+    }
+
+    /// Capture the live workspace as a new named shot and make it active.
+    @discardableResult
+    public func saveNewShot(name: String, analysis: DeflickerAnalysis?) -> Shot? {
+        let trimmed = ShotNaming.sanitized(name)
+        guard !trimmed.isEmpty else { return nil }
+        let now = Date()
+        let shot = Shot(
+            name: trimmed,
+            createdAt: now,
+            updatedAt: now,
+            settings: currentShotSettings,
+            hasSavedDeflickerAnalysis: analysis != nil
+        )
+        shots.append(shot)
+        if let analysis {
+            shotAnalyses[shot.id] = analysis
+        } else {
+            shotAnalyses.removeValue(forKey: shot.id)
+        }
+        activeShotID = shot.id
+        workspaceAnalysis = analysis
+        return shot
+    }
+
+    /// Overwrite the active shot with the live workspace.
+    @discardableResult
+    public func updateActiveShot(analysis: DeflickerAnalysis?) -> Bool {
+        guard let id = activeShotID, let index = shots.firstIndex(where: { $0.id == id }) else {
+            return false
+        }
+        shots[index].settings = currentShotSettings
+        shots[index].updatedAt = Date()
+        shots[index].hasSavedDeflickerAnalysis = analysis != nil
+        if let analysis {
+            shotAnalyses[id] = analysis
+        } else {
+            shotAnalyses.removeValue(forKey: id)
+        }
+        workspaceAnalysis = analysis
+        return true
+    }
+
+    /// Restore a saved shot into the live workspace. Returns the analysis to adopt, if any.
+    @discardableResult
+    public func recallShot(id: UUID) -> DeflickerAnalysis? {
+        guard let shot = shots.first(where: { $0.id == id }) else { return nil }
+        crop = shot.settings.crop
+        adjustments = shot.settings.adjustments
+        render.apply(shot.settings.output)
+        timeline = shot.settings.timeline.clamped(to: frameCount)
+        playheadIndex = min(max(0, shot.settings.playheadIndex), max(0, frameCount - 1))
+        activeShotID = id
+        let analysis = shotAnalyses[id]
+        workspaceAnalysis = analysis
+        return analysis
+    }
+
+    /// Leave the current shot without discarding live settings (free-edit mode).
+    public func deselectShot() {
+        activeShotID = nil
+    }
+
+    public func renameShot(id: UUID, to name: String) {
+        let trimmed = ShotNaming.sanitized(name)
+        guard !trimmed.isEmpty, let index = shots.firstIndex(where: { $0.id == id }) else { return }
+        shots[index].name = trimmed
+        shots[index].updatedAt = Date()
+    }
+
+    @discardableResult
+    public func duplicateShot(id: UUID) -> Shot? {
+        guard let original = shots.first(where: { $0.id == id }) else { return nil }
+        var copyName = "\(original.name) copy"
+        var n = 2
+        while ShotNaming.isDuplicate(copyName, existing: shots.map(\.name)) {
+            copyName = "\(original.name) copy \(n)"
+            n += 1
+        }
+        let now = Date()
+        let copy = Shot(
+            name: copyName,
+            createdAt: now,
+            updatedAt: now,
+            settings: original.settings,
+            hasSavedDeflickerAnalysis: original.hasSavedDeflickerAnalysis
+        )
+        if let index = shots.firstIndex(where: { $0.id == id }) {
+            shots.insert(copy, at: index + 1)
+        } else {
+            shots.append(copy)
+        }
+        if let analysis = shotAnalyses[id] {
+            shotAnalyses[copy.id] = analysis
+        }
+        return copy
+    }
+
+    public func deleteShot(id: UUID) {
+        shots.removeAll { $0.id == id }
+        shotAnalyses.removeValue(forKey: id)
+        if activeShotID == id {
+            activeShotID = nil
+        }
+    }
+
+    public func moveShots(fromOffsets source: IndexSet, toOffset destination: Int) {
+        let moving = source.sorted().compactMap { shots.indices.contains($0) ? shots[$0] : nil }
+        guard !moving.isEmpty else { return }
+        for index in source.sorted(by: >) where shots.indices.contains(index) {
+            shots.remove(at: index)
+        }
+        let removedBefore = source.filter { $0 < destination }.count
+        let insertAt = min(max(0, destination - removedBefore), shots.count)
+        shots.insert(contentsOf: moving, at: insertAt)
+    }
+
+    public func moveShot(id: UUID, by delta: Int) {
+        guard let index = shots.firstIndex(where: { $0.id == id }) else { return }
+        let target = index + delta
+        guard shots.indices.contains(target) else { return }
+        shots.swapAt(index, target)
+    }
+
+    /// Restore a previously saved shot, if it still exists.
+    public func revertActiveShot() -> DeflickerAnalysis? {
+        guard let id = activeShotID else { return nil }
+        return recallShot(id: id)
     }
 
     public func load(directory: URL, bookmark: Data? = nil) throws {
@@ -157,6 +391,12 @@ public final class SequenceProject {
         let spec = try SequenceScanner.scanDirectory(directory)
         sequence = spec
         sourceBookmark = bookmark
+        shots = []
+        activeShotID = nil
+        projectName = nil
+        projectFileURL = nil
+        shotAnalyses = [:]
+        workspaceAnalysis = nil
         render.outputBaseName = spec.displayName
         // Never default the render destination to the sequence folder — user must pick one.
         clearOutputIfPointsAtSource()
@@ -283,7 +523,10 @@ public final class SequenceProject {
             timeline: timeline,
             playheadIndex: playheadIndex,
             sourceBookmark: sourceBookmark,
-            sourcePath: sequence?.directory.path
+            sourcePath: sequence?.directory.path,
+            projectName: projectName,
+            shots: shots,
+            activeShotID: activeShotID
         )
     }
 
@@ -296,8 +539,72 @@ public final class SequenceProject {
         if let bookmark = state.sourceBookmark {
             sourceBookmark = bookmark
         }
+        if let name = state.projectName, !name.isEmpty {
+            projectName = name
+        }
+        shots = state.shots
+        if let id = state.activeShotID, shots.contains(where: { $0.id == id }) {
+            activeShotID = id
+        } else {
+            activeShotID = nil
+        }
         // Drop legacy autosaves that pointed output at the sequence folder.
         clearOutputIfPointsAtSource()
+    }
+
+    /// Apply a portable project document after the sequence has been loaded.
+    public func restore(document: SISRProjectDocument, fileURL: URL?) {
+        restore(document.workspace)
+        projectName = document.projectName
+        projectFileURL = fileURL
+        shots = document.shots
+        if let id = document.activeShotID, shots.contains(where: { $0.id == id }) {
+            activeShotID = id
+        } else {
+            activeShotID = nil
+        }
+        shotAnalyses = [:]
+        for shot in shots {
+            guard let blob = document.shotAnalyses[shot.id.uuidString],
+                  let analysis = try? DeflickerAnalysisCodec.decode(blob)
+            else { continue }
+            let path = sequence?.directory.path ?? analysis.key.directoryPath
+            shotAnalyses[shot.id] = analysis.rebased(toDirectoryPath: path)
+        }
+        if let blob = document.workspaceAnalysis,
+           let analysis = try? DeflickerAnalysisCodec.decode(blob)
+        {
+            let path = sequence?.directory.path ?? analysis.key.directoryPath
+            workspaceAnalysis = analysis.rebased(toDirectoryPath: path)
+        } else if let id = activeShotID {
+            workspaceAnalysis = shotAnalyses[id]
+        } else {
+            workspaceAnalysis = nil
+        }
+        if let bookmark = document.sourceBookmark {
+            sourceBookmark = bookmark
+        }
+    }
+
+    /// Build a self-contained document for saving to a `.sisrproj` file.
+    public func makeProjectDocument(name: String) -> SISRProjectDocument {
+        var analyses: [String: Data] = [:]
+        for (id, analysis) in shotAnalyses {
+            if let blob = try? DeflickerAnalysisCodec.encode(analysis) {
+                analyses[id.uuidString] = blob
+            }
+        }
+        let workspaceBlob = workspaceAnalysis.flatMap { try? DeflickerAnalysisCodec.encode($0) }
+        return SISRProjectDocument(
+            projectName: name,
+            sourcePath: sequence?.directory.path,
+            sourceBookmark: sourceBookmark,
+            workspace: persistedState,
+            shots: shots,
+            activeShotID: activeShotID,
+            shotAnalyses: analyses,
+            workspaceAnalysis: workspaceBlob
+        )
     }
 
     /// True when a destination folder is set (path non-empty).

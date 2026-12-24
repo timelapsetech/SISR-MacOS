@@ -4,7 +4,7 @@
 
 **Simple Image Sequence Renderer** — a **new, native Mac app** for turning numbered photo sequences into MP4, MOV, or GIF.
 
-**Version:** 1.3.0
+**Version:** 1.4.0
 
 This repository is the SwiftUI / AVFoundation rewrite for macOS. It is not a wrapper around the older tool: open a folder of stills, preview on a filmstrip, crop and grade interactively, then encode with Core Image + AVFoundation (**no FFmpeg, no Python runtime**).
 
@@ -59,10 +59,13 @@ make test
 
 ## Features
 
-- Source / Output / Overlay sidebar
+- Sequence / Shots / Timing / Overlay / Destination / Codec sidebar
 - Center viewer + filmstrip timeline with in/out points, J/K/L, I/O
 - Inspector: crop with aspect lock & resolution checks, transform, color, detail, deflicker (modes for sun/cloud, day-to-night, and locked exposure)
-- Codecs: H.264, HEVC, ProRes, ProRes HQ, GIF
+- Optional named **Shots** that save crop, grade, in/out, overlay, output size, frame rate, speed, and deflicker analysis for later recall
+- Portable **`.sisrproj`** project files, plus automatic per-sequence autosave
+- Shot names in rendered filenames, with an optional shot-name burn-in
+- Codecs: H.264, HEVC, ProRes, ProRes HQ, GIF (project-level, with bitrate & quality)
 - Output speed (1×–10×) via frame sampling at the chosen fps; preview play matches
 - Live render progress (sidebar card, toolbar, Dock badge, notification)
 - Export a still of the playhead frame that matches the rendered video, with PNG, JPEG, HEIC, or TIFF and a quality slider for JPEG/HEIC
@@ -77,7 +80,7 @@ make test
 
 ## Release
 
-See [scripts/release/README.md](scripts/release/README.md). Tag with `app-v*` (e.g. `app-v1.3.0`) to build, notarize, and attach a universal zip.
+See [scripts/release/README.md](scripts/release/README.md). Tag with `app-v*` (e.g. `app-v1.4.0`) to build, notarize, and attach a universal zip.
 
 ## License
 

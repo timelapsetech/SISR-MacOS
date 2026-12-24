@@ -9,15 +9,24 @@ struct SidebarView: View {
     var deflicker: DeflickerController
     var isExportingStill: Bool = false
     var exportFrame: () -> Void = {}
+    var shotActions: ShotActions = ShotActions()
     @Environment(RecentDocumentsStore.self) private var recent
 
     var body: some View {
         VStack(spacing: 0) {
             Form {
                 SequenceSection(project: project, recent: recent)
+                ShotsSection(
+                    project: project,
+                    frameCache: frameCache,
+                    deflicker: deflicker,
+                    isRendering: renderController.isRendering,
+                    actions: shotActions
+                )
                 EncodeSection(project: project)
-                DestinationSection(project: project)
                 OverlaySection(project: project)
+                DestinationSection(project: project)
+                CodecSection(project: project)
             }
             .formStyle(.grouped)
             .disabled(renderController.isRendering)
@@ -52,6 +61,36 @@ struct SequenceSection: View {
                 LabeledContent("Folder") {
                     Text(sequence.displayName)
                         .fontWeight(.medium)
+                }
+                if let projectURL = project.projectFileURL {
+                    LabeledContent("Project") {
+                        Text(projectURL.lastPathComponent)
+                            .fontWeight(.medium)
+                            .lineLimit(1)
+                    }
+                    Menu {
+                        Button("Save Project") {
+                            NotificationCenter.default.post(name: .sisrSaveProject, object: nil)
+                        }
+                        Button("Save Project As…") {
+                            NotificationCenter.default.post(name: .sisrSaveProjectAs, object: nil)
+                        }
+                        Divider()
+                        Button("Reveal in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([projectURL])
+                        }
+                    } label: {
+                        Label("Project File", systemImage: "doc")
+                    }
+                } else if project.hasSequence {
+                    Button {
+                        NotificationCenter.default.post(name: .sisrSaveProject, object: nil)
+                    } label: {
+                        Label("Save Project…", systemImage: "square.and.arrow.down")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .controlSize(.small)
+                    .buttonStyle(.bordered)
                 }
                 HStack(spacing: 8) {
                     MetricPill(text: "\(sequence.frameCount) frames")
@@ -92,7 +131,7 @@ struct SequenceSection: View {
                     if !recent.recent.isEmpty {
                         Menu {
                             ForEach(recent.recent) { item in
-                                Button(item.displayName) { openRecent(item) }
+                                Button(recentLabel(item)) { openRecent(item) }
                             }
                             Divider()
                             Button("Clear Menu", role: .destructive) { recent.clear() }
@@ -122,10 +161,19 @@ struct SequenceSection: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
 
+                Button {
+                    NotificationCenter.default.post(name: .sisrOpenProject, object: nil)
+                } label: {
+                    Label("Open Project…", systemImage: "doc")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+
                 if !recent.recent.isEmpty {
                     Menu {
                         ForEach(recent.recent) { item in
-                            Button(item.displayName) { openRecent(item) }
+                            Button(recentLabel(item)) { openRecent(item) }
                         }
                         Divider()
                         Button("Clear Menu", role: .destructive) { recent.clear() }
@@ -146,40 +194,54 @@ struct SequenceSection: View {
         }
     }
 
-    private func openRecent(_ item: RecentDocumentsStore.RecentItem) {
-        if let data = item.bookmark, let resolved = BookmarkStore.resolve(data) {
-            try? project.load(directory: resolved.url, bookmark: data)
-            if let saved = ProjectPersistence.load(forSourcePath: resolved.url.path) {
-                project.restore(saved)
+    private func recentLabel(_ item: RecentDocumentsStore.RecentItem) -> String {
+        switch item.kind {
+        case .project:
+            if let count = item.shotCount, count > 0 {
+                return "\(item.displayName) · \(count) shot\(count == 1 ? "" : "s")"
             }
+            return item.displayName
+        case .sequence:
+            let count = item.shotCount ?? ProjectPersistence.savedShotCount(forSourcePath: item.path)
+            if count > 0 {
+                return "\(item.displayName) · \(count) shot\(count == 1 ? "" : "s")"
+            }
+            return item.displayName
+        }
+    }
+
+    private func openRecent(_ item: RecentDocumentsStore.RecentItem) {
+        if item.kind == .project {
+            if let data = item.bookmark, let resolved = BookmarkStore.resolve(data) {
+                NotificationCenter.default.post(name: .sisrOpenProjectURL, object: resolved.url)
+                return
+            }
+            NotificationCenter.default.post(
+                name: .sisrOpenProjectURL,
+                object: URL(fileURLWithPath: item.path)
+            )
             return
         }
-        let url = URL(fileURLWithPath: item.path)
-        try? project.load(directory: url)
+        if let data = item.bookmark, let resolved = BookmarkStore.resolve(data) {
+            NotificationCenter.default.post(name: .sisrOpenDirectoryURL, object: resolved.url)
+            return
+        }
+        NotificationCenter.default.post(
+            name: .sisrOpenDirectoryURL,
+            object: URL(fileURLWithPath: item.path)
+        )
     }
 }
 
-// MARK: - Encode
+// MARK: - Timing
 
 struct EncodeSection: View {
     @Bindable var project: SequenceProject
-    @AppStorage("sisr.ui.encodeAdvanced") private var showAdvanced = false
 
     private let fpsPresets: [Double] = [23.976, 24, 25, 29.97, 30, 60]
 
     var body: some View {
         Section {
-            Picker("Codec", selection: $project.render.codec) {
-                ForEach(OutputCodec.allCases) { codec in
-                    Text(codec.displayName).tag(codec)
-                }
-            }
-            .onChange(of: project.render.codec) { _, codec in
-                if codec == .gif, project.render.fps > 10 {
-                    project.render.fps = 4
-                }
-            }
-
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Picker("Frame rate", selection: $project.render.fps) {
                     ForEach(fpsPresets, id: \.self) { fps in
@@ -204,6 +266,108 @@ struct EncodeSection: View {
                     .font(.system(.body, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
+        } header: {
+            PanelSectionHeader(title: "Timing", systemImage: "timer")
+        }
+    }
+
+    private func fpsLabel(_ fps: Double) -> String {
+        if abs(fps - 29.97) < 0.01 { return "29.97" }
+        if abs(fps - 23.976) < 0.01 { return "23.976" }
+        if fps == fps.rounded() { return String(Int(fps)) }
+        return String(fps)
+    }
+
+    private var durationLabel: String {
+        let frames = project.outputFrameCount
+        let secs = project.durationSeconds
+        if project.render.speed != .x1 {
+            return "\(frames) fr · \(String(format: "%.1f", secs)) s · \(project.render.speed.displayName)"
+        }
+        return "\(frames) fr · \(String(format: "%.1f", secs)) s"
+    }
+}
+
+// MARK: - Destination
+
+struct DestinationSection: View {
+    @Bindable var project: SequenceProject
+    @AppStorage("sisr.ui.destinationDetails") private var showDetails = false
+
+    var body: some View {
+        Section {
+            PathBrowserRow(
+                path: project.render.outputDirectoryPath,
+                placeholder: "Choose output folder…",
+                action: pickOutputFolder
+            )
+
+            TextField("File name", text: $project.render.outputBaseName)
+                .textFieldStyle(.roundedBorder)
+
+            DisclosureGroup(isExpanded: $showDetails) {
+                if let preview = previewFilename {
+                    LabeledContent("Writes as") {
+                        Text(preview)
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(3)
+                            .multilineTextAlignment(.trailing)
+                    }
+                }
+            } label: {
+                DisclosureLabel(
+                    title: "Filename preview",
+                    subtitle: showDetails ? nil : previewFilename
+                )
+            }
+        } header: {
+            PanelSectionHeader(title: "Destination", systemImage: "folder")
+        }
+    }
+
+    private var previewFilename: String? {
+        guard !project.render.outputBaseName.isEmpty else { return nil }
+        return OutputNaming.makeFilename(
+            baseName: project.render.outputBaseName,
+            settings: project.render,
+            cropLabel: project.render.preset == .original ? nil : project.render.preset.rawValue,
+            outputSize: project.outputPixelSize,
+            shotName: project.activeShotName
+        )
+    }
+
+    private func pickOutputFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Select"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        project.render.outputDirectoryPath = url.path
+        project.render.outputDirectoryBookmark = BookmarkStore.bookmark(for: url)
+        _ = url.startAccessingSecurityScopedResource()
+    }
+}
+
+// MARK: - Codec
+
+struct CodecSection: View {
+    @Bindable var project: SequenceProject
+    @AppStorage("sisr.ui.encodeAdvanced") private var showAdvanced = false
+
+    var body: some View {
+        Section {
+            Picker("Codec", selection: $project.render.codec) {
+                ForEach(OutputCodec.allCases) { codec in
+                    Text(codec.displayName).tag(codec)
+                }
+            }
+            .onChange(of: project.render.codec) { _, codec in
+                if codec == .gif, project.render.fps > 10 {
+                    project.render.fps = 4
+                }
+            }
 
             if supportsBitrateControls {
                 DisclosureGroup(isExpanded: $showAdvanced) {
@@ -216,7 +380,7 @@ struct EncodeSection: View {
                 }
             }
         } header: {
-            PanelSectionHeader(title: "Encode", systemImage: "film")
+            PanelSectionHeader(title: "Codec", systemImage: "film")
         }
     }
 
@@ -301,7 +465,6 @@ struct EncodeSection: View {
                     get: { value.wrappedValue ?? placeholder },
                     set: { newValue in
                         let clamped = max(0.1, newValue)
-                        // Treat matching the auto ladder as “clear override”.
                         if abs(clamped - placeholder) < 0.05 {
                             value.wrappedValue = nil
                         } else {
@@ -354,83 +517,6 @@ struct EncodeSection: View {
         }
         return "Auto"
     }
-
-    private func fpsLabel(_ fps: Double) -> String {
-        if abs(fps - 29.97) < 0.01 { return "29.97" }
-        if abs(fps - 23.976) < 0.01 { return "23.976" }
-        if fps == fps.rounded() { return String(Int(fps)) }
-        return String(fps)
-    }
-
-    private var durationLabel: String {
-        let frames = project.outputFrameCount
-        let secs = project.durationSeconds
-        if project.render.speed != .x1 {
-            return "\(frames) fr · \(String(format: "%.1f", secs)) s · \(project.render.speed.displayName)"
-        }
-        return "\(frames) fr · \(String(format: "%.1f", secs)) s"
-    }
-}
-
-// MARK: - Destination
-
-struct DestinationSection: View {
-    @Bindable var project: SequenceProject
-    @AppStorage("sisr.ui.destinationDetails") private var showDetails = false
-
-    var body: some View {
-        Section {
-            PathBrowserRow(
-                path: project.render.outputDirectoryPath,
-                placeholder: "Choose output folder…",
-                action: pickOutputFolder
-            )
-
-            TextField("File name", text: $project.render.outputBaseName)
-                .textFieldStyle(.roundedBorder)
-
-            DisclosureGroup(isExpanded: $showDetails) {
-                if let preview = previewFilename {
-                    LabeledContent("Writes as") {
-                        Text(preview)
-                            .font(.system(.caption, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(3)
-                            .multilineTextAlignment(.trailing)
-                    }
-                }
-            } label: {
-                DisclosureLabel(
-                    title: "Filename preview",
-                    subtitle: showDetails ? nil : previewFilename
-                )
-            }
-        } header: {
-            PanelSectionHeader(title: "Destination", systemImage: "folder")
-        }
-    }
-
-    private var previewFilename: String? {
-        guard !project.render.outputBaseName.isEmpty else { return nil }
-        return OutputNaming.makeFilename(
-            baseName: project.render.outputBaseName,
-            settings: project.render,
-            cropLabel: project.render.preset == .original ? nil : project.render.preset.rawValue,
-            outputSize: project.outputPixelSize
-        )
-    }
-
-    private func pickOutputFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Select"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        project.render.outputDirectoryPath = url.path
-        project.render.outputDirectoryBookmark = BookmarkStore.bookmark(for: url)
-        _ = url.startAccessingSecurityScopedResource()
-    }
 }
 
 // MARK: - Overlay
@@ -446,6 +532,13 @@ struct OverlaySection: View {
                 }
             }
             .pickerStyle(.segmented)
+
+            Toggle("Shot name", isOn: $project.render.showShotNameOverlay)
+            if project.render.showShotNameOverlay, project.activeShotName == nil {
+                Text("Shot name burn-in appears when a named shot is active.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
 
             if project.render.overlay == .date {
                 VStack(alignment: .leading, spacing: 8) {
@@ -475,7 +568,7 @@ struct OverlaySection: View {
                 }
             }
 
-            if project.render.overlay != .none {
+            if project.render.overlay != .none || project.render.showShotNameOverlay {
                 AdjustmentSliderRow(
                     title: "Background",
                     value: Binding(

@@ -71,6 +71,35 @@ struct ModelTests {
             pad: 4
         )
         #expect(still == "clip_p1080_date_frame0012.png")
+
+        let named = OutputNaming.makeFilename(
+            baseName: "clip",
+            settings: settings,
+            cropLabel: "p1080",
+            outputSize: PixelSize(width: 1920, height: 1080),
+            shotName: "Wide Dawn"
+        )
+        #expect(named == "clip_Wide Dawn_p1080_date.mp4")
+
+        let namedStill = OutputNaming.stillFilename(
+            baseName: "clip",
+            settings: settings,
+            cropLabel: "p1080",
+            outputSize: PixelSize(width: 1920, height: 1080),
+            sequenceIndex: 11,
+            pad: 4,
+            shotName: "Wide/Dawn"
+        )
+        #expect(namedStill == "clip_Wide-Dawn_p1080_date_frame0012.png")
+
+        let unnamed = OutputNaming.makeFilename(
+            baseName: "clip",
+            settings: settings,
+            cropLabel: "p1080",
+            outputSize: PixelSize(width: 1920, height: 1080),
+            shotName: nil
+        )
+        #expect(unnamed == "clip_p1080_date.mp4")
     }
 
     @Test func resolutionCheckNative() {

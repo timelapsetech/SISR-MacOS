@@ -11,6 +11,8 @@ public struct FramePipelineInput: Sendable {
     public var outputSize: PixelSize
     public var overlay: OverlayType
     public var overlayText: String
+    /// Optional shot name burned in when non-empty.
+    public var shotNameOverlayText: String
     public var overlayBackgroundOpacity: Double
     public var showOriginal: Bool
     /// Full-frame preview for the viewer (adjustments on, crop/output scale off).
@@ -26,6 +28,7 @@ public struct FramePipelineInput: Sendable {
         outputSize: PixelSize,
         overlay: OverlayType = .none,
         overlayText: String = "",
+        shotNameOverlayText: String = "",
         overlayBackgroundOpacity: Double = 0.5,
         showOriginal: Bool = false,
         compositionPreview: Bool = false,
@@ -37,6 +40,7 @@ public struct FramePipelineInput: Sendable {
         self.outputSize = outputSize
         self.overlay = overlay
         self.overlayText = overlayText
+        self.shotNameOverlayText = shotNameOverlayText
         self.overlayBackgroundOpacity = overlayBackgroundOpacity
         self.showOriginal = showOriginal
         self.compositionPreview = compositionPreview
@@ -76,7 +80,7 @@ public final class FramePipeline: @unchecked Sendable {
         image = scaleToOutput(image, size: input.outputSize)
         image = applyDeflicker(image, correction: input.deflicker, includeLocal: true)
 
-        if input.overlay != .none {
+        if wantsBurnIn(input) {
             // Bake via Core Graphics so plate alpha matches SwiftUI preview
             // (CI linear compositing looks washed out for the same opacity).
             image = OverlayRenderer.drawOverlay(
@@ -86,7 +90,8 @@ public final class FramePipeline: @unchecked Sendable {
                 outputSize: input.outputSize,
                 numberWidth: 0,
                 backgroundOpacity: input.overlayBackgroundOpacity,
-                context: context
+                context: context,
+                shotName: input.shotNameOverlayText
             )
         }
         return image
@@ -94,17 +99,22 @@ public final class FramePipeline: @unchecked Sendable {
 
     public func renderCGImage(from input: FramePipelineInput) -> CGImage? {
         // Avoid CI→CG→overlay→CI→CG when burning in: composite the plate in CG once.
-        let wantsOverlay = input.overlay != .none && !input.compositionPreview && !input.showOriginal
+        let wantsOverlay = wantsBurnIn(input) && !input.compositionPreview && !input.showOriginal
         if wantsOverlay {
             var overlayInput = input
             overlayInput.overlay = .none
+            overlayInput.overlayText = ""
+            overlayInput.shotNameOverlayText = ""
             guard let base = makeImage(from: overlayInput) else { return nil }
             let rect = CGRect(origin: .zero, size: input.outputSize.cgSize)
             guard let cg = context.createCGImage(base, from: rect) else { return nil }
             return OverlayRenderer.burnIn(
                 on: cg,
-                overlay: input.overlay,
-                text: input.overlayText,
+                badges: OverlayRenderer.badges(
+                    overlay: input.overlay,
+                    overlayText: input.overlayText,
+                    shotName: input.shotNameOverlayText
+                ),
                 backgroundOpacity: input.overlayBackgroundOpacity
             )
         }
@@ -158,6 +168,11 @@ public final class FramePipeline: @unchecked Sendable {
 
     public func clearCaches() {
         context.clearCaches()
+    }
+
+    private func wantsBurnIn(_ input: FramePipelineInput) -> Bool {
+        input.overlay != .none
+            || !input.shotNameOverlayText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// Apply flip / 90° orientation to an already-decoded preview thumbnail (no grade).

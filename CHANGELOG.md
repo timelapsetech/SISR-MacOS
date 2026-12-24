@@ -7,8 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
+### Added
+- **Shots** — save the current crop, grade, in/out, overlay, output size, frame rate, speed, playhead, and matching deflicker analysis under a name. Switch shots to restore those settings. Shots are optional: open a sequence, adjust, and render without saving anything.
+- **Save as New Shot** — when a shot is modified, keep the original at its last saved state and store the live settings as a new shot.
+- **Project files** — **File → Save Project** / **Save Project As…** writes a portable `.sisrproj`. Reopen from the menu, Finder, drag-and-drop, or the empty-state recent list. If the sequence folder moved, SISR asks you to locate it and rebases cached analyses.
+- **Shot name in output** — an active shot name is inserted in rendered video and still filenames. **Overlay → Shot name** optionally burns the name into the frame without colliding with date or frame badges.
+
 ### Changed
-- **Deflicker analysis cache** — a manual Analyze, or the automatic analysis before a render or still export, is kept for later renders of the same sequence. Re-analysis runs when the crop, grade, output size, in/out, or source sequence changes. Strength, mode, and other deflicker controls reuse the measurements and only recompute corrections.
+- **Codec and bitrate stay project-wide** — switching shots restores frame rate and speed, and leaves codec and bitrate/quality unchanged. Timing stays in the sidebar; Codec sits below Destination.
+- **Deflicker analysis cache** — a manual Analyze, or the automatic analysis before a render or still export, is kept for later renders of the same sequence and saved with shots and projects. Re-analysis runs when the crop, grade, output size, in/out, or source sequence changes. Strength, mode, and other deflicker controls reuse the measurements and only recompute corrections.
 
 ## [1.3.0] - 2026-12-23
 

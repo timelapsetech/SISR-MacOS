@@ -60,8 +60,8 @@
       <section>
         <h2>Documentation</h2>
         <ul>
-          <li><a href="features.html">Feature tour</a> — close-ups of crop, color, overlay, and encode</li>
-          <li><a href="guide.html">User guide</a> — open, crop, color, deflicker, encode, render</li>
+          <li><a href="features.html">Feature tour</a> — close-ups of crop, color, overlay, shots, and encode</li>
+          <li><a href="guide.html">User guide</a> — open, shots, crop, color, deflicker, encode, render</li>
           <li><a href="crops.html">Crops &amp; framing</a> — how presets cut a 3:2 still</li>
           <li><a href="privacy.html">Privacy policy</a></li>
         </ul>
@@ -87,6 +87,14 @@
         <p>
           Try a lower output size, keep auto bitrate, shorten the in/out range, or close
           other memory-heavy apps. Very long 4K sequences need more RAM during encode.
+        </p>
+        <h3>A project cannot find its sequence</h3>
+        <p>
+          If a <code>.sisrproj</code> folder bookmark expired or the frames moved, SISR
+          shows <strong>Locate Sequence Folder</strong> and asks you to
+          <strong>Locate Folder…</strong>. Choose the folder that contains the numbered
+          frames. Cached analyses stay valid when the frame count, crop, grade, and output
+          size still match.
         </p>
         <h3>Date overlay is blank</h3>
         <p>

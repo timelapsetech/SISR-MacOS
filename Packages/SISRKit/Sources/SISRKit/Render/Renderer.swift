@@ -30,7 +30,8 @@ public actor Renderer {
         guard var outputURL = OutputNaming.outputURL(
             settings: settings,
             cropLabel: settings.preset == .original ? nil : settings.preset.rawValue,
-            outputSize: outputSize
+            outputSize: outputSize,
+            shotName: project.shotName
         ) else {
             throw RenderError.invalidOutput
         }
@@ -118,6 +119,7 @@ public actor Renderer {
                             outputSize: outputSize,
                             overlay: settings.overlay,
                             overlayText: overlayText,
+                            shotNameOverlayText: project.shotNameOverlayText,
                             overlayBackgroundOpacity: settings.overlayBackgroundOpacity,
                             showOriginal: false,
                             deflicker: deflickerCorrections[sourceOffset]
@@ -178,6 +180,7 @@ public actor Renderer {
                         outputSize: outputSize,
                         overlay: settings.overlay,
                         overlayText: overlayText,
+                        shotNameOverlayText: project.shotNameOverlayText,
                         overlayBackgroundOpacity: settings.overlayBackgroundOpacity,
                         showOriginal: false,
                         deflicker: deflickerCorrections[sourceOffset]
@@ -333,6 +336,7 @@ public actor Renderer {
             outputSize: outputSize,
             overlay: project.render.overlay,
             overlayText: overlayText,
+            shotNameOverlayText: project.shotNameOverlayText,
             overlayBackgroundOpacity: project.render.overlayBackgroundOpacity,
             showOriginal: false,
             deflicker: correction
@@ -441,6 +445,8 @@ public struct SequenceProjectSnapshot: Sendable {
     public var frameDates: [String]
     /// Previously measured deflicker stats; used only when its key matches this snapshot.
     public var deflickerAnalysis: DeflickerAnalysis?
+    /// Active shot name, used in filenames and optional burn-in.
+    public var shotName: String?
 
     public init(
         sequence: ImageSequenceSpec?,
@@ -450,7 +456,8 @@ public struct SequenceProjectSnapshot: Sendable {
         timeline: TimelineRange,
         outputSize: PixelSize,
         frameDates: [String] = [],
-        deflickerAnalysis: DeflickerAnalysis? = nil
+        deflickerAnalysis: DeflickerAnalysis? = nil,
+        shotName: String? = nil
     ) {
         self.sequence = sequence
         self.crop = crop
@@ -460,6 +467,7 @@ public struct SequenceProjectSnapshot: Sendable {
         self.outputSize = outputSize
         self.frameDates = frameDates
         self.deflickerAnalysis = deflickerAnalysis
+        self.shotName = shotName
     }
 
     public init(from project: SequenceProject, deflickerAnalysis: DeflickerAnalysis? = nil) {
@@ -471,8 +479,15 @@ public struct SequenceProjectSnapshot: Sendable {
             timeline: project.timeline,
             outputSize: project.outputPixelSize,
             frameDates: project.frameDates,
-            deflickerAnalysis: deflickerAnalysis
+            deflickerAnalysis: deflickerAnalysis,
+            shotName: project.activeShotName
         )
+    }
+
+    /// Shot name burned into frames when the overlay toggle is on.
+    public var shotNameOverlayText: String {
+        guard render.showShotNameOverlay, let shotName else { return "" }
+        return shotName.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Burn-in text for a source frame, matching video / GIF encode.

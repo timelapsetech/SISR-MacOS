@@ -66,8 +66,8 @@ struct CropOverlayView: View {
                         .allowsHitTesting(false)
                 }
 
-                // Burn-in placement preview (date / frame) inside the crop.
-                if project.render.overlay != .none {
+                // Burn-in placement preview (date / frame / shot name) inside the crop.
+                if project.render.overlay != .none || project.shouldShowShotNameOverlay {
                     BurnInOverlayPreview(project: project, cropRect: crop)
                 }
             }

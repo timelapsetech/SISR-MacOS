@@ -3,9 +3,73 @@ import CoreGraphics
 import CoreImage
 import Foundation
 
+/// Corner / edge placement for a burn-in badge.
+public enum OverlayPlacement: String, Codable, Sendable, Equatable {
+    case bottomRight
+    case topCenter
+    case topLeft
+    case bottomLeft
+}
+
+/// One burn-in badge: text plus placement on the output canvas.
+public struct OverlayBadge: Equatable, Sendable {
+    public var text: String
+    public var placement: OverlayPlacement
+
+    public init(text: String, placement: OverlayPlacement) {
+        self.text = text
+        self.placement = placement
+    }
+}
+
 public enum OverlayRenderer {
     /// Relative margin from crop/output edges (matches historical burn-in layout).
     public static let edgeMarginFraction: CGFloat = 0.05
+
+    public static func placement(for overlay: OverlayType) -> OverlayPlacement {
+        switch overlay {
+        case .none:
+            return .bottomRight
+        case .date:
+            return .bottomRight
+        case .frame:
+            return .topCenter
+        }
+    }
+
+    /// Shot name sits opposite the primary overlay so badges never collide.
+    public static func shotNamePlacement(for overlay: OverlayType) -> OverlayPlacement {
+        switch overlay {
+        case .frame:
+            return .bottomLeft
+        case .none, .date:
+            return .topLeft
+        }
+    }
+
+    /// Primary date/frame badge plus an optional shot-name badge.
+    public static func badges(
+        overlay: OverlayType,
+        overlayText: String,
+        shotName: String?
+    ) -> [OverlayBadge] {
+        var result: [OverlayBadge] = []
+        switch overlay {
+        case .none:
+            break
+        case .date, .frame:
+            if !overlayText.isEmpty || overlay == .frame {
+                result.append(OverlayBadge(text: overlayText, placement: placement(for: overlay)))
+            }
+        }
+        if let shotName {
+            let trimmed = shotName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                result.append(OverlayBadge(text: trimmed, placement: shotNamePlacement(for: overlay)))
+            }
+        }
+        return result
+    }
 
     /// Burn the overlay into a CGImage using Core Graphics source-over blending.
     ///
@@ -18,26 +82,25 @@ public enum OverlayRenderer {
         text: String,
         backgroundOpacity: Double = 0.5
     ) -> CGImage {
-        guard overlay != .none, !text.isEmpty || overlay == .frame else { return image }
+        burnIn(
+            on: image,
+            badges: badges(overlay: overlay, overlayText: text, shotName: nil),
+            backgroundOpacity: backgroundOpacity
+        )
+    }
+
+    /// Burn one or more badges. Empty text is skipped.
+    public static func burnIn(
+        on image: CGImage,
+        badges: [OverlayBadge],
+        backgroundOpacity: Double = 0.5
+    ) -> CGImage {
+        let drawable = badges.filter { !$0.text.isEmpty }
+        guard !drawable.isEmpty else { return image }
 
         let width = image.width
         let height = image.height
         guard width > 0, height > 0 else { return image }
-
-        let displayText: String
-        switch overlay {
-        case .none:
-            return image
-        case .date, .frame:
-            displayText = text
-        }
-
-        let layout = layoutMetrics(
-            overlay: overlay,
-            text: displayText,
-            canvasWidth: width,
-            canvasHeight: height
-        )
 
         let colorSpace = image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
@@ -57,25 +120,33 @@ public enum OverlayRenderer {
         ctx.draw(image, in: canvas)
 
         let opacity = RenderSettings.clampOpacity(backgroundOpacity)
-        ctx.setFillColor(red: 0, green: 0, blue: 0, alpha: CGFloat(opacity))
-        ctx.fill(layout.boxRect)
+        for badge in drawable {
+            let layout = layoutMetrics(
+                placement: badge.placement,
+                text: badge.text,
+                canvasWidth: width,
+                canvasHeight: height
+            )
+            ctx.setFillColor(red: 0, green: 0, blue: 0, alpha: CGFloat(opacity))
+            ctx.fill(layout.boxRect)
 
-        NSGraphicsContext.saveGraphicsState()
-        let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
-        NSGraphicsContext.current = nsCtx
-        let font = NSFont(name: "SFMono-Regular", size: layout.fontSize)
-            ?? NSFont.monospacedSystemFont(ofSize: layout.fontSize, weight: .regular)
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: NSColor.white,
-        ]
-        let nsText = NSAttributedString(string: displayText, attributes: attrs)
-        let textOrigin = CGPoint(
-            x: layout.boxRect.minX + layout.padding,
-            y: layout.boxRect.minY + layout.padding
-        )
-        nsText.draw(at: textOrigin)
-        NSGraphicsContext.restoreGraphicsState()
+            NSGraphicsContext.saveGraphicsState()
+            let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
+            NSGraphicsContext.current = nsCtx
+            let font = NSFont(name: "SFMono-Regular", size: layout.fontSize)
+                ?? NSFont.monospacedSystemFont(ofSize: layout.fontSize, weight: .regular)
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: NSColor.white,
+            ]
+            let nsText = NSAttributedString(string: badge.text, attributes: attrs)
+            let textOrigin = CGPoint(
+                x: layout.boxRect.minX + layout.padding,
+                y: layout.boxRect.minY + layout.padding
+            )
+            nsText.draw(at: textOrigin)
+            NSGraphicsContext.restoreGraphicsState()
+        }
 
         return ctx.makeImage() ?? image
     }
@@ -88,9 +159,11 @@ public enum OverlayRenderer {
         outputSize: PixelSize,
         numberWidth _: Int,
         backgroundOpacity: Double = 0.5,
-        context: CIContext
+        context: CIContext,
+        shotName: String? = nil
     ) -> CIImage {
-        guard overlay != .none, !text.isEmpty || overlay == .frame else { return image }
+        let items = badges(overlay: overlay, overlayText: text, shotName: shotName)
+        guard !items.filter({ !$0.text.isEmpty }).isEmpty else { return image }
         let rect = CGRect(origin: .zero, size: outputSize.cgSize)
         guard rect.width > 0, rect.height > 0,
               let cg = context.createCGImage(image, from: rect)
@@ -99,8 +172,7 @@ public enum OverlayRenderer {
         }
         let burned = burnIn(
             on: cg,
-            overlay: overlay,
-            text: text,
+            badges: items,
             backgroundOpacity: backgroundOpacity
         )
         return CIImage(cgImage: burned)
@@ -109,6 +181,20 @@ public enum OverlayRenderer {
     /// Font size, padding, and badge rect in canvas pixel coordinates (Y-up, bottom-left origin).
     public static func layoutMetrics(
         overlay: OverlayType,
+        text: String,
+        canvasWidth: Int,
+        canvasHeight: Int
+    ) -> OverlayLayoutMetrics {
+        layoutMetrics(
+            placement: placement(for: overlay),
+            text: text,
+            canvasWidth: canvasWidth,
+            canvasHeight: canvasHeight
+        )
+    }
+
+    public static func layoutMetrics(
+        placement: OverlayPlacement,
         text: String,
         canvasWidth: Int,
         canvasHeight: Int
@@ -128,7 +214,7 @@ public enum OverlayRenderer {
             height: textSize.height + padding * 2
         )
         let canvas = CGSize(width: canvasWidth, height: canvasHeight)
-        let origin = boxOrigin(overlay: overlay, canvas: canvas, boxSize: boxSize)
+        let origin = boxOrigin(placement: placement, canvas: canvas, boxSize: boxSize)
         return OverlayLayoutMetrics(
             fontSize: fontSize,
             padding: padding,
@@ -142,21 +228,37 @@ public enum OverlayRenderer {
         canvas: CGSize,
         boxSize: CGSize
     ) -> CGPoint {
+        boxOrigin(placement: placement(for: overlay), canvas: canvas, boxSize: boxSize)
+    }
+
+    public static func boxOrigin(
+        placement: OverlayPlacement,
+        canvas: CGSize,
+        boxSize: CGSize
+    ) -> CGPoint {
         let marginX = canvas.width * edgeMarginFraction
         let marginY = canvas.height * edgeMarginFraction
-        switch overlay {
-        case .date:
+        switch placement {
+        case .bottomRight:
             return CGPoint(
                 x: canvas.width - boxSize.width - marginX,
                 y: marginY
             )
-        case .frame:
+        case .topCenter:
             return CGPoint(
                 x: (canvas.width - boxSize.width) / 2,
                 y: canvas.height - boxSize.height - marginY
             )
-        case .none:
-            return .zero
+        case .topLeft:
+            return CGPoint(
+                x: marginX,
+                y: canvas.height - boxSize.height - marginY
+            )
+        case .bottomLeft:
+            return CGPoint(
+                x: marginX,
+                y: marginY
+            )
         }
     }
 
@@ -166,10 +268,22 @@ public enum OverlayRenderer {
         text: String,
         canvasSize: CGSize
     ) -> CGRect {
+        topLeftBoxRect(
+            placement: placement(for: overlay),
+            text: text,
+            canvasSize: canvasSize
+        )
+    }
+
+    public static func topLeftBoxRect(
+        placement: OverlayPlacement,
+        text: String,
+        canvasSize: CGSize
+    ) -> CGRect {
         let w = max(1, Int(canvasSize.width.rounded()))
         let h = max(1, Int(canvasSize.height.rounded()))
         let metrics = layoutMetrics(
-            overlay: overlay,
+            placement: placement,
             text: text,
             canvasWidth: w,
             canvasHeight: h

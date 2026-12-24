@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct AppCommands: Commands {
+    var recent: RecentDocumentsStore
+
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("Open Sequence…") {
@@ -8,10 +10,88 @@ struct AppCommands: Commands {
             }
             .keyboardShortcut("o", modifiers: .command)
 
+            Button("Open Project…") {
+                NotificationCenter.default.post(name: .sisrOpenProject, object: nil)
+            }
+            .keyboardShortcut("o", modifiers: [.command, .shift])
+
+            Menu("Open Recent") {
+                if recent.recent.isEmpty {
+                    Button("No Recent Items") {}
+                        .disabled(true)
+                } else {
+                    ForEach(recent.recent) { item in
+                        Button(item.displayName) {
+                            openRecent(item)
+                        }
+                    }
+                    Divider()
+                    Button("Clear Menu") {
+                        recent.clear()
+                    }
+                }
+            }
+
             Button("Close Sequence") {
                 NotificationCenter.default.post(name: .sisrCloseSequence, object: nil)
             }
             .keyboardShortcut("w", modifiers: [.command, .shift])
+
+            Divider()
+
+            Button("Save Project") {
+                NotificationCenter.default.post(name: .sisrSaveProject, object: nil)
+            }
+            .keyboardShortcut("s", modifiers: .command)
+
+            Button("Save Project As…") {
+                NotificationCenter.default.post(name: .sisrSaveProjectAs, object: nil)
+            }
+            .keyboardShortcut("s", modifiers: [.command, .shift])
+        }
+
+        CommandMenu("Shot") {
+            Button("Save New Shot…") {
+                NotificationCenter.default.post(name: .sisrSaveNewShot, object: nil)
+            }
+            .keyboardShortcut("s", modifiers: [.command, .option])
+
+            Button("Update Active Shot") {
+                NotificationCenter.default.post(name: .sisrUpdateActiveShot, object: nil)
+            }
+            .keyboardShortcut("s", modifiers: [.command, .control])
+
+            Button("Save as New Shot…") {
+                NotificationCenter.default.post(name: .sisrSaveShotAsNew, object: nil)
+            }
+            .keyboardShortcut("s", modifiers: [.command, .option, .shift])
+
+            Button("Revert to Saved Shot") {
+                NotificationCenter.default.post(name: .sisrRevertActiveShot, object: nil)
+            }
+
+            Button("Duplicate Shot") {
+                NotificationCenter.default.post(name: .sisrDuplicateActiveShot, object: nil)
+            }
+            .keyboardShortcut("d", modifiers: .command)
+
+            Divider()
+
+            Button("Previous Shot") {
+                NotificationCenter.default.post(name: .sisrPreviousShot, object: nil)
+            }
+            .keyboardShortcut("[", modifiers: .command)
+
+            Button("Next Shot") {
+                NotificationCenter.default.post(name: .sisrNextShot, object: nil)
+            }
+            .keyboardShortcut("]", modifiers: .command)
+
+            Divider()
+
+            Button("Deselect Shot (Free Edit)") {
+                NotificationCenter.default.post(name: .sisrDeselectShot, object: nil)
+            }
         }
 
         CommandMenu("Playback") {
@@ -120,13 +200,47 @@ struct AppCommands: Commands {
             }
         }
     }
+
+    private func openRecent(_ item: RecentDocumentsStore.RecentItem) {
+        if item.kind == .project {
+            if let data = item.bookmark, let resolved = BookmarkStore.resolve(data) {
+                NotificationCenter.default.post(name: .sisrOpenProjectURL, object: resolved.url)
+                return
+            }
+            NotificationCenter.default.post(
+                name: .sisrOpenProjectURL,
+                object: URL(fileURLWithPath: item.path)
+            )
+            return
+        }
+        if let data = item.bookmark, let resolved = BookmarkStore.resolve(data) {
+            NotificationCenter.default.post(name: .sisrOpenDirectoryURL, object: resolved.url)
+            return
+        }
+        NotificationCenter.default.post(
+            name: .sisrOpenDirectoryURL,
+            object: URL(fileURLWithPath: item.path)
+        )
+    }
 }
 
 extension Notification.Name {
     static let sisrOpenSequence = Notification.Name("sisr.openSequence")
     /// Posted with a `URL` object to load a sequence folder (CLI / Finder / dock).
     static let sisrOpenDirectoryURL = Notification.Name("sisr.openDirectoryURL")
+    static let sisrOpenProject = Notification.Name("sisr.openProject")
+    static let sisrOpenProjectURL = Notification.Name("sisr.openProjectURL")
     static let sisrCloseSequence = Notification.Name("sisr.closeSequence")
+    static let sisrSaveProject = Notification.Name("sisr.saveProject")
+    static let sisrSaveProjectAs = Notification.Name("sisr.saveProjectAs")
+    static let sisrSaveNewShot = Notification.Name("sisr.saveNewShot")
+    static let sisrSaveShotAsNew = Notification.Name("sisr.saveShotAsNew")
+    static let sisrUpdateActiveShot = Notification.Name("sisr.updateActiveShot")
+    static let sisrRevertActiveShot = Notification.Name("sisr.revertActiveShot")
+    static let sisrDuplicateActiveShot = Notification.Name("sisr.duplicateActiveShot")
+    static let sisrPreviousShot = Notification.Name("sisr.previousShot")
+    static let sisrNextShot = Notification.Name("sisr.nextShot")
+    static let sisrDeselectShot = Notification.Name("sisr.deselectShot")
     static let sisrTogglePlay = Notification.Name("sisr.togglePlay")
     static let sisrTogglePlayInOut = Notification.Name("sisr.togglePlayInOut")
     static let sisrSetIn = Notification.Name("sisr.setIn")

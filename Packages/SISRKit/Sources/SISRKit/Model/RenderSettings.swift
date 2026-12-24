@@ -116,6 +116,8 @@ public struct RenderSettings: Codable, Equatable, Sendable {
     public var frameNumberMode: FrameNumberMode
     /// Burn-in badge background alpha (0…1). Default 50%.
     public var overlayBackgroundOpacity: Double
+    /// When true and a named shot is active, burn the shot name into the rendered frame.
+    public var showShotNameOverlay: Bool
     public var outputDirectoryBookmark: Data?
     public var outputDirectoryPath: String?
     public var outputBaseName: String
@@ -137,6 +139,7 @@ public struct RenderSettings: Codable, Equatable, Sendable {
         dateParts: DateParts = .allOn,
         frameNumberMode: FrameNumberMode = .countFromStart,
         overlayBackgroundOpacity: Double = 0.5,
+        showShotNameOverlay: Bool = false,
         outputDirectoryBookmark: Data? = nil,
         outputDirectoryPath: String? = nil,
         outputBaseName: String = "render",
@@ -154,6 +157,7 @@ public struct RenderSettings: Codable, Equatable, Sendable {
         self.dateParts = dateParts
         self.frameNumberMode = frameNumberMode
         self.overlayBackgroundOpacity = Self.clampOpacity(overlayBackgroundOpacity)
+        self.showShotNameOverlay = showShotNameOverlay
         self.outputDirectoryBookmark = outputDirectoryBookmark
         self.outputDirectoryPath = outputDirectoryPath
         self.outputBaseName = outputBaseName
@@ -162,7 +166,7 @@ public struct RenderSettings: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case preset, customSize, maxWidth, maxHeight, landscape, codec, fps, speed
-        case overlay, dateParts, frameNumberMode, overlayBackgroundOpacity
+        case overlay, dateParts, frameNumberMode, overlayBackgroundOpacity, showShotNameOverlay
         case outputDirectoryBookmark, outputDirectoryPath, outputBaseName
         case videoEncode
     }
@@ -183,6 +187,7 @@ public struct RenderSettings: Codable, Equatable, Sendable {
         overlayBackgroundOpacity = Self.clampOpacity(
             try c.decodeIfPresent(Double.self, forKey: .overlayBackgroundOpacity) ?? 0.5
         )
+        showShotNameOverlay = try c.decodeIfPresent(Bool.self, forKey: .showShotNameOverlay) ?? false
         outputDirectoryBookmark = try c.decodeIfPresent(Data.self, forKey: .outputDirectoryBookmark)
         outputDirectoryPath = try c.decodeIfPresent(String.self, forKey: .outputDirectoryPath)
         outputBaseName = try c.decodeIfPresent(String.self, forKey: .outputBaseName) ?? "render"
@@ -192,6 +197,27 @@ public struct RenderSettings: Codable, Equatable, Sendable {
     public static func clampOpacity(_ value: Double) -> Double {
         guard value.isFinite else { return 0.5 }
         return min(1, max(0, value))
+    }
+
+    /// Overlay / timing / output-size settings that belong to a saved shot.
+    public var shotRenderSettings: ShotRenderSettings {
+        ShotRenderSettings(from: self)
+    }
+
+    /// Apply shot settings while keeping project-wide destination, codec, and bitrate.
+    public mutating func apply(_ shot: ShotRenderSettings) {
+        preset = shot.preset
+        customSize = shot.customSize
+        maxWidth = shot.maxWidth
+        maxHeight = shot.maxHeight
+        landscape = shot.landscape
+        fps = shot.fps
+        speed = shot.speed
+        overlay = shot.overlay
+        dateParts = shot.dateParts
+        frameNumberMode = shot.frameNumberMode
+        overlayBackgroundOpacity = Self.clampOpacity(shot.overlayBackgroundOpacity)
+        showShotNameOverlay = shot.showShotNameOverlay
     }
 
     public var suggestedFPS: Double {

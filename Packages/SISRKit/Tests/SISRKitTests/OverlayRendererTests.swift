@@ -107,4 +107,74 @@ struct OverlayRendererTests {
         let mode = try JSONDecoder().decode(FrameNumberMode.self, from: data)
         #expect(mode == .countFromStart)
     }
+
+    @Test func shotNamePlacementAvoidsPrimaryOverlay() {
+        #expect(OverlayRenderer.shotNamePlacement(for: .none) == .topLeft)
+        #expect(OverlayRenderer.shotNamePlacement(for: .date) == .topLeft)
+        #expect(OverlayRenderer.shotNamePlacement(for: .frame) == .bottomLeft)
+    }
+
+    @Test func shotNameBurnInAloneAndWithDateAndFrame() throws {
+        let width = 320
+        let height = 180
+        let canvas = try TestSupport.makeSolidImage(
+            width: width,
+            height: height,
+            red: 0.5,
+            green: 0.5,
+            blue: 0.5
+        )
+
+        func samplePlate(_ image: CGImage, placement: OverlayPlacement, text: String) throws -> TestSupport.RGBA {
+            let layout = OverlayRenderer.layoutMetrics(
+                placement: placement,
+                text: text,
+                canvasWidth: width,
+                canvasHeight: height
+            )
+            return try TestSupport.samplePixel(
+                image,
+                at: CGPoint(
+                    x: layout.boxRect.minX + layout.padding * 0.5,
+                    y: layout.boxRect.minY + layout.padding * 0.5
+                )
+            )
+        }
+
+        let shotOnly = OverlayRenderer.burnIn(
+            on: canvas,
+            badges: OverlayRenderer.badges(overlay: .none, overlayText: "", shotName: "Wide Dawn"),
+            backgroundOpacity: 0.5
+        )
+        let shotPlate = try samplePlate(shotOnly, placement: .topLeft, text: "Wide Dawn")
+        #expect(shotPlate.r < 90)
+
+        let withDate = OverlayRenderer.burnIn(
+            on: canvas,
+            badges: OverlayRenderer.badges(
+                overlay: .date,
+                overlayText: "Jan 5",
+                shotName: "Wide Dawn"
+            ),
+            backgroundOpacity: 0.5
+        )
+        let datePlate = try samplePlate(withDate, placement: .bottomRight, text: "Jan 5")
+        let dateShot = try samplePlate(withDate, placement: .topLeft, text: "Wide Dawn")
+        #expect(datePlate.r < 90)
+        #expect(dateShot.r < 90)
+
+        let withFrame = OverlayRenderer.burnIn(
+            on: canvas,
+            badges: OverlayRenderer.badges(
+                overlay: .frame,
+                overlayText: "FRAME 0001",
+                shotName: "Wide Dawn"
+            ),
+            backgroundOpacity: 0.5
+        )
+        let framePlate = try samplePlate(withFrame, placement: .topCenter, text: "FRAME 0001")
+        let frameShot = try samplePlate(withFrame, placement: .bottomLeft, text: "Wide Dawn")
+        #expect(framePlate.r < 90)
+        #expect(frameShot.r < 90)
+    }
 }

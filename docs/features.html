@@ -6,7 +6,7 @@
     <title>Features — SISR</title>
     <meta
       name="description"
-      content="Close-up tour of SISR for Mac: crop and frame, resolution fitness, align and zoom, straighten, color, detail, date overlay, and encode."
+      content="Close-up tour of SISR for Mac: crop and frame, resolution fitness, align and zoom, straighten, color, detail, date overlay, shots, and encode."
     />
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png" />
     <link rel="apple-touch-icon" href="assets/icon-128.png" />
@@ -51,12 +51,13 @@
 
     <main>
       <section class="hero">
-        <p class="eyebrow">Version 1.1</p>
+        <p class="eyebrow">Version 1.4</p>
         <h1>The controls, up close</h1>
         <p class="lead">
           SISR keeps the everyday path short and tucks the precise tools one disclosure
           away. These are the inspector and sidebar controls you use to frame a still
-          sequence, grade it, stamp a date, and encode — with a short how-to for each.
+          sequence, grade it, stamp a date, save optional shots, and encode — with a short
+          how-to for each.
         </p>
         <div class="btn-row">
           <a
@@ -357,6 +358,41 @@
               <strong>Background</strong> sets the badge fill from 0% to 100%. 50% is the
               default. The viewer preview and the encode use the same value.
             </li>
+            <li>
+              Turn on <strong>Shot name</strong> to burn the active shot. The name sits in
+              a free corner so it does not overlap the date or frame badge.
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section id="shots" class="feature">
+        <div class="feature__copy">
+          <p class="eyebrow">Left sidebar</p>
+          <h2>Shots and projects</h2>
+          <p>
+            Save a named look for later without changing how you open and render a sequence.
+            Shots remember crop, grade, range, overlay, output size, frame rate, speed, and
+            matching deflicker analysis. Codec, bitrate, and the destination folder stay
+            with the project.
+          </p>
+          <h3>How to use it</h3>
+          <ol class="steps">
+            <li>
+              After you frame and grade, click <strong>Save Shot…</strong> and name the look.
+            </li>
+            <li>
+              Click a shot in the list, or pick it from the toolbar menu, to restore it.
+            </li>
+            <li>
+              If you change a recalled shot, <strong>Update</strong> overwrites it.
+              <strong>Save as New…</strong> keeps the original and stores the live settings
+              as another shot.
+            </li>
+            <li>
+              Use <strong>File → Save Project</strong> when you want a portable
+              <code>.sisrproj</code> you can reopen later.
+            </li>
           </ol>
         </div>
       </section>
@@ -365,7 +401,7 @@
         <figure class="feature__shot">
           <img
             src="assets/features/encode.png"
-            alt="Encode section with H.264 codec, 24 fps, a duration of 844 frames and 35.2 seconds, and bitrate summary"
+            alt="Timing and codec controls with 24 fps, a duration of 844 frames and 35.2 seconds, and a bitrate summary"
             width="566"
             height="428"
             loading="lazy"
@@ -374,19 +410,16 @@
         </figure>
         <div class="feature__copy">
           <p class="eyebrow">Left sidebar</p>
-          <h2>Encode</h2>
+          <h2>Timing and codec</h2>
           <p>
-            Pick the file type and the pace, then let the duration tell you how long the
-            movie will be. Bitrate stays collapsed, with the automatic average and peak
-            already shown, until you need an archive or a smaller social file.
+            Set the pace in <strong>Timing</strong>, then pick the file type in
+            <strong>Codec</strong> below Destination. Duration tells you how long the movie
+            will be. Bitrate stays collapsed, with the automatic average and peak already
+            shown, until you need an archive or a smaller social file.
           </p>
           <h3>How to use it</h3>
           <ol class="steps">
-            <li>Open <strong>Encode</strong> in the left sidebar.</li>
-            <li>
-              <strong>Codec</strong> defaults to H.264 (MP4). HEVC, ProRes, ProRes HQ, and
-              GIF are in the same menu. ProRes writes a MOV; GIF writes a GIF.
-            </li>
+            <li>Open <strong>Timing</strong> in the left sidebar for frame rate and speed.</li>
             <li>
               Set <strong>Frame rate</strong> with the stepper or by typing. Duration is
               the number of <em>output</em> frames divided by that rate — 844 frames at
@@ -395,7 +428,13 @@
             <li>
               <strong>Speed</strong> (1×–10×) keeps the same frame rate but samples the
               sequence — 2× encodes every other frame so the movie is half as long.
-              Timeline play uses the same stride so preview matches the render.
+              Timeline play uses the same stride so preview matches the render. Frame rate
+              and speed are saved with each shot.
+            </li>
+            <li>
+              Open <strong>Codec</strong> below Destination. H.264 (MP4) is the default.
+              HEVC, ProRes, ProRes HQ, and GIF are in the same menu. ProRes writes a MOV;
+              GIF writes a GIF. Codec and bitrate stay with the project when you switch shots.
             </li>
             <li>
               The <strong>Bitrate &amp; quality</strong> summary is average / peak, sized

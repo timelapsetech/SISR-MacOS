@@ -73,9 +73,14 @@ struct ViewerView: View {
                     }
                     .padding(contentInset)
                 } else {
-                    EmptyStateView {
-                        NotificationCenter.default.post(name: .sisrOpenSequence, object: nil)
-                    }
+                    EmptyStateView(
+                        onOpen: {
+                            NotificationCenter.default.post(name: .sisrOpenSequence, object: nil)
+                        },
+                        onOpenProject: {
+                            NotificationCenter.default.post(name: .sisrOpenProject, object: nil)
+                        }
+                    )
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -296,6 +301,7 @@ struct ViewerView: View {
                 outputSize: outputSize,
                 overlay: .none,
                 overlayText: "",
+                shotNameOverlayText: "",
                 showOriginal: showOriginal,
                 // Preview Full bakes crop/scale; burn-in stays in SwiftUI for correct opacity.
                 compositionPreview: !showOriginal && !bakeOutput,
@@ -390,6 +396,8 @@ private struct CompositionStraightenModifier: ViewModifier {
 
 struct EmptyStateView: View {
     var onOpen: () -> Void
+    var onOpenProject: () -> Void = {}
+    @Environment(RecentDocumentsStore.self) private var recent
 
     var body: some View {
         VStack(spacing: 18) {
@@ -400,16 +408,48 @@ struct EmptyStateView: View {
             VStack(spacing: 6) {
                 Text("Open an image sequence")
                     .font(.title2.weight(.semibold))
-                Text("Drop a folder of numbered frames — img_0001.jpg, img_0002.jpg… — or choose Open.")
+                Text("Drop a folder of numbered frames — img_0001.jpg, img_0002.jpg… — or choose Open. Optional: open a saved project to recall shots.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
                     .font(.callout)
                     .frame(maxWidth: 360)
             }
-            Button("Open Sequence…", action: onOpen)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .keyboardShortcut("o", modifiers: .command)
+            HStack(spacing: 10) {
+                Button("Open Sequence…", action: onOpen)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .keyboardShortcut("o", modifiers: .command)
+                Button("Open Project…", action: onOpenProject)
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .keyboardShortcut("o", modifiers: [.command, .shift])
+            }
+
+            if !recentItems.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Recent")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    ForEach(recentItems) { item in
+                        Button {
+                            openRecent(item)
+                        } label: {
+                            HStack {
+                                Image(systemName: item.kind == .project ? "doc" : "folder")
+                                    .foregroundStyle(.secondary)
+                                Text(item.displayName)
+                                    .lineLimit(1)
+                                Spacer(minLength: 8)
+                                if let count = shotCount(for: item), count > 0 {
+                                    MetricPill(text: "\(count) shot\(count == 1 ? "" : "s")")
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .frame(maxWidth: 360, alignment: .leading)
+            }
         }
         .padding(36)
         .background(
@@ -422,5 +462,39 @@ struct EmptyStateView: View {
                 .foregroundStyle(.white.opacity(0.18))
         }
         .frame(maxWidth: 460)
+    }
+
+    private var recentItems: [RecentDocumentsStore.RecentItem] {
+        Array(recent.recent.prefix(6))
+    }
+
+    private func shotCount(for item: RecentDocumentsStore.RecentItem) -> Int? {
+        if let count = item.shotCount { return count }
+        if item.kind == .sequence {
+            return ProjectPersistence.savedShotCount(forSourcePath: item.path)
+        }
+        return nil
+    }
+
+    private func openRecent(_ item: RecentDocumentsStore.RecentItem) {
+        if item.kind == .project {
+            if let data = item.bookmark, let resolved = BookmarkStore.resolve(data) {
+                NotificationCenter.default.post(name: .sisrOpenProjectURL, object: resolved.url)
+                return
+            }
+            NotificationCenter.default.post(
+                name: .sisrOpenProjectURL,
+                object: URL(fileURLWithPath: item.path)
+            )
+            return
+        }
+        if let data = item.bookmark, let resolved = BookmarkStore.resolve(data) {
+            NotificationCenter.default.post(name: .sisrOpenDirectoryURL, object: resolved.url)
+            return
+        }
+        NotificationCenter.default.post(
+            name: .sisrOpenDirectoryURL,
+            object: URL(fileURLWithPath: item.path)
+        )
     }
 }

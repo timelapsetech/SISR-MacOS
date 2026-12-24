@@ -107,7 +107,8 @@ final class StillExportController {
             outputSize: project.outputPixelSize,
             sequenceIndex: sequenceIndex,
             pad: project.sequence?.numberWidth ?? 4,
-            format: options.format
+            format: options.format,
+            shotName: project.activeShotName
         )
         options.onFormatChange = { [weak panel] (format: StillImageFormat) in
             panel?.allowedContentTypes = [format.utType]

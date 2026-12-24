@@ -16,7 +16,7 @@ struct SISRApp: App {
         }
         .defaultSize(width: 1440, height: 900)
         .commands {
-            AppCommands()
+            AppCommands(recent: recent)
         }
 
         Settings {

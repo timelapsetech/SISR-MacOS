@@ -6,7 +6,7 @@
     <title>Mac user guide — SISR</title>
     <meta
       name="description"
-      content="How to use the native SISR Mac app: open a sequence, preview, crop, color, bitrate, deflicker, and render MP4, MOV, or GIF."
+      content="How to use the native SISR Mac app: open a sequence, save optional shots and projects, preview, crop, color, bitrate, deflicker, and render MP4, MOV, or GIF."
     />
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png" />
     <link rel="apple-touch-icon" href="assets/icon-128.png" />
@@ -54,8 +54,8 @@
         <h1>User guide</h1>
         <p class="lead">
           How to use SISR on Mac — open a sequence, preview on the timeline, crop and
-          color, then export with AVFoundation. For a close-up of each control, see the
-          <a href="features.html">feature tour</a>.
+          color, optionally save shots, then export with AVFoundation. For a close-up of
+          each control, see the <a href="features.html">feature tour</a>.
         </p>
         <div class="btn-row">
           <a
@@ -82,7 +82,7 @@
           height="1000"
           decoding="async"
         />
-        <figcaption>Left: sequence &amp; encode · Center: viewer &amp; filmstrip · Right: crop &amp; color</figcaption>
+        <figcaption>Left: sequence, shots, and timing · Center: viewer &amp; filmstrip · Right: crop &amp; color</figcaption>
       </figure>
 
       <section id="install">
@@ -135,9 +135,10 @@
       <section id="open">
         <h2>Open a sequence</h2>
         <p>
-          Use <strong>Open…</strong> in the left sidebar (or <strong>File → Open</strong>).
-          Choose a folder that contains a <strong>numbered image sequence</strong>, for
-          example <code>Shoot_0001.JPG</code>, <code>Shoot_0002.JPG</code>, …
+          Use <strong>Open Sequence…</strong> in the left sidebar (or <strong>File → Open
+          Sequence…</strong>, ⌘O). Choose a folder that contains a
+          <strong>numbered image sequence</strong>, for example
+          <code>Shoot_0001.JPG</code>, <code>Shoot_0002.JPG</code>, …
         </p>
         <ul>
           <li>Common extensions: JPG, JPEG, PNG, TIFF, and others Core Image can read.</li>
@@ -146,14 +147,59 @@
             successful scan.
           </li>
           <li>
-            <strong>Open Recent</strong> lists folders you have opened before (via security
-            bookmarks).
+            <strong>Open Recent</strong> lists folders and project files you have opened
+            before (via security bookmarks).
           </li>
-          <li><strong>Close</strong> clears the current project from the window.</li>
+          <li>
+            <strong>Open Project…</strong> (⇧⌘O) reopens a saved <code>.sisrproj</code>.
+            You can also drop a project file on the window or double-click it in Finder.
+          </li>
+          <li><strong>Close Sequence</strong> (⇧⌘W) clears the current sequence from the window.</li>
         </ul>
         <p>
           SISR opens <strong>one sequence folder at a time</strong> (not a parent folder of
-          many sequences).
+          many sequences). You can still open a folder, adjust, and render without saving a
+          shot or a project.
+        </p>
+      </section>
+
+      <section id="shots">
+        <h2>Shots and projects</h2>
+        <p>
+          A <strong>shot</strong> remembers the current crop, grade, in/out, overlay, output
+          size, frame rate, speed, playhead, and matching deflicker analysis. Codec, bitrate,
+          destination folder, and base filename stay with the project.
+        </p>
+        <ol class="steps">
+          <li>
+            Adjust the sequence, then click <strong>Save Shot…</strong> in the sidebar
+            (or <strong>Shot → Save New Shot…</strong>, ⌥⌘S) and give it a name.
+          </li>
+          <li>
+            Switch shots from the toolbar menu or the <strong>Shots</strong> list. Recalling
+            a shot restores its saved settings, including cached deflicker analysis when it
+            still matches.
+          </li>
+          <li>
+            If you change a shot, use <strong>Update</strong> (⌃⌘S) to overwrite it, or
+            <strong>Save as New…</strong> (⇧⌥⌘S) to keep the original and store the live
+            settings under a new name. <strong>Revert</strong> restores the last saved shot.
+            Duplicate, previous, and next shot are also in the <strong>Shot</strong> menu.
+          </li>
+          <li>
+            <strong>Free Edit</strong> / <strong>Deselect Shot</strong> keeps the current
+            settings without a shot name on the next render.
+          </li>
+        </ol>
+        <p>
+          Shots autosave with the sequence. To keep a portable copy, use
+          <strong>File → Save Project</strong> (⌘S) or <strong>Save Project As…</strong>
+          (⇧⌘S). If the sequence folder later moves, opening the project asks you to
+          <strong>Locate Folder…</strong> again.
+        </p>
+        <p>
+          When a shot is active, its name is added to the rendered filename. Turn on
+          <strong>Overlay → Shot name</strong> to burn that name into the frame as well.
         </p>
       </section>
 
@@ -263,20 +309,29 @@
           the same number as the timeline, ignoring in/out) or
           <strong>Source numbers</strong> (the digits in the filename).
         </p>
+        <p>
+          Turn on <strong>Shot name</strong> to burn the active shot’s name. The badge sits
+          in a free corner so it does not overlap the date or frame stamp.
+        </p>
       </section>
 
       <section id="encode">
-        <h2>Encode, bitrate, and quality</h2>
+        <h2>Timing, codec, bitrate, and quality</h2>
         <ul>
           <li>
-            <strong>Codec</strong> — Default (H.264) for everyday MP4; other options (such as
-            ProRes / GIF) appear in the menu when available.
+            <strong>Timing</strong> in the left sidebar holds <strong>Frame rate</strong>
+            and <strong>Speed</strong>. Those values belong to the current shot.
           </li>
           <li><strong>Frame rate</strong> — type or step the fps; duration updates.</li>
           <li>
             <strong>Speed</strong> — 1× (default) through 10×. Higher speeds keep the same
             output fps but skip source frames (2× = every other frame), so duration shortens.
             Play / Play In→Out preview at the same stride.
+          </li>
+          <li>
+            <strong>Codec</strong> sits below <strong>Destination</strong>. Default (H.264)
+            writes everyday MP4; HEVC, ProRes, ProRes HQ, and GIF are in the same menu.
+            Codec and bitrate stay with the project when you switch shots.
           </li>
           <li>
             <strong>Bitrate &amp; quality</strong> — collapsed by default. The summary shows
@@ -389,8 +444,13 @@
         <ul>
           <li>App settings cover defaults such as recent folders and UI preferences.</li>
           <li>
-            Security-scoped bookmarks remember folders you have authorized so reopening a
-            sequence does not always require the Open panel.
+            Security-scoped bookmarks remember folders and <code>.sisrproj</code> files you
+            have authorized so reopening does not always require the Open panel.
+          </li>
+          <li>
+            Shot lists and cached deflicker analysis autosave per sequence in Application
+            Support. A saved <code>.sisrproj</code> is a self-contained copy you can move
+            with the sequence folder.
           </li>
         </ul>
       </section>
