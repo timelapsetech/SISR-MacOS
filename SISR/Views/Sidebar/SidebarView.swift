@@ -6,6 +6,8 @@ struct SidebarView: View {
     @Bindable var project: SequenceProject
     @Bindable var renderController: RenderController
     var frameCache: FrameCache
+    var isExportingStill: Bool = false
+    var exportFrame: () -> Void = {}
     @Environment(RecentDocumentsStore.self) private var recent
 
     var body: some View {
@@ -21,7 +23,13 @@ struct SidebarView: View {
 
             SoftDivider()
 
-            RenderFooter(project: project, renderController: renderController, frameCache: frameCache)
+            RenderFooter(
+                project: project,
+                renderController: renderController,
+                frameCache: frameCache,
+                isExportingStill: isExportingStill,
+                exportFrame: exportFrame
+            )
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
         }

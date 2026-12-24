@@ -44,4 +44,36 @@ public enum OutputNaming {
         guard let dir = settings.outputDirectoryPath else { return nil }
         return URL(fileURLWithPath: dir).appendingPathComponent(name)
     }
+
+    /// Default still name: `<base>_<options>_frameNNNN.<ext>`.
+    public static func stillFilename(
+        baseName: String,
+        settings: RenderSettings,
+        cropLabel: String?,
+        outputSize: PixelSize?,
+        sequenceIndex: Int,
+        pad: Int,
+        format: StillImageFormat = .png
+    ) -> String {
+        var options: [String] = []
+        if let cropLabel, !cropLabel.isEmpty {
+            options.append(cropLabel)
+        } else if settings.preset != .original && settings.preset != .custom && settings.preset != .fitWithin {
+            options.append(settings.preset.rawValue)
+        }
+        if settings.overlay != .none {
+            options.append(settings.overlay.rawValue)
+        }
+        if settings.preset == .fitWithin, let outputSize {
+            options.append("\(outputSize.width)x\(outputSize.height)")
+        }
+        let width = max(1, pad)
+        options.append(String(format: "frame%0\(width)d", sequenceIndex + 1))
+
+        let safeBase = baseName
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "/", with: "-")
+        let stem = safeBase.isEmpty ? "frame" : safeBase
+        return "\(stem)_\(options.joined(separator: "_")).\(format.fileExtension)"
+    }
 }

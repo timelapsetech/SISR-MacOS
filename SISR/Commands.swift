@@ -97,6 +97,11 @@ struct AppCommands: Commands {
                 NotificationCenter.default.post(name: .sisrRender, object: nil)
             }
             .keyboardShortcut("r", modifiers: .command)
+
+            Button("Export Frame…") {
+                NotificationCenter.default.post(name: .sisrExportFrame, object: nil)
+            }
+            .keyboardShortcut("e", modifiers: [.command, .shift])
         }
 
         CommandGroup(replacing: .help) {
@@ -137,5 +142,6 @@ extension Notification.Name {
     static let sisrStepBack = Notification.Name("sisr.stepBack")
     static let sisrStepForward = Notification.Name("sisr.stepForward")
     static let sisrRender = Notification.Name("sisr.render")
+    static let sisrExportFrame = Notification.Name("sisr.exportFrame")
     static let sisrToggleOriginal = Notification.Name("sisr.toggleOriginal")
 }

@@ -9,6 +9,7 @@ struct ContentView: View {
 
     @State private var project = SequenceProject()
     @State private var renderController = RenderController()
+    @State private var stillExport = StillExportController()
     @State private var frameCache = FrameCache()
     @State private var showInspector = true
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -16,6 +17,7 @@ struct ContentView: View {
     @State private var deflicker = DeflickerController()
     @State private var autosaveTask: Task<Void, Never>?
     @State private var showRenderError = false
+    @State private var showStillExportError = false
 
     var body: some View {
         mainSplit
@@ -34,7 +36,8 @@ struct ContentView: View {
                 openSequence: openSequence,
                 openDirectory: loadDirectory,
                 closeSequence: closeSequence,
-                scheduleAutosave: scheduleAutosave
+                scheduleAutosave: scheduleAutosave,
+                exportFrame: exportCurrentFrame
             ))
             .modifier(PlaybackTransportNotificationsModifier(
                 project: project,
@@ -66,6 +69,9 @@ struct ContentView: View {
             .onChange(of: renderController.errorMessage) { _, newValue in
                 showRenderError = newValue != nil
             }
+            .onChange(of: stillExport.errorMessage) { _, newValue in
+                showStillExportError = newValue != nil
+            }
             .onDrop(of: [.fileURL], isTargeted: nil, perform: handleDrop)
             .alert("Render Error", isPresented: $showRenderError) {
                 Button("Copy Details") { copyErrorDetails() }
@@ -73,11 +79,22 @@ struct ContentView: View {
             } message: {
                 Text(renderController.errorMessage ?? "")
             }
+            .alert("Export Frame Error", isPresented: $showStillExportError) {
+                Button("OK", role: .cancel) { stillExport.errorMessage = nil }
+            } message: {
+                Text(stillExport.errorMessage ?? "")
+            }
     }
 
     private var mainSplit: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            SidebarView(project: project, renderController: renderController, frameCache: frameCache)
+            SidebarView(
+                project: project,
+                renderController: renderController,
+                frameCache: frameCache,
+                isExportingStill: stillExport.isExporting,
+                exportFrame: exportCurrentFrame
+            )
                 .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 360)
         } detail: {
             detailColumn
@@ -95,7 +112,11 @@ struct ContentView: View {
             TimelineView(
                 project: project,
                 frameCache: frameCache,
-                playback: playback
+                playback: playback,
+                isExportingStill: stillExport.isExporting,
+                stillExportStatus: stillExport.statusMessage,
+                canExportStill: !renderController.isRendering,
+                exportStill: exportCurrentFrame
             )
             .frame(height: 120)
         }
@@ -159,6 +180,12 @@ struct ContentView: View {
             }
             .keyboardShortcut("r", modifiers: .command)
             .disabled(!project.hasSequence || renderController.isRendering)
+
+            Button(action: exportCurrentFrame) {
+                Label("Export Frame", systemImage: "camera")
+            }
+            .help("Export a still of the playhead frame (⇧⌘E)")
+            .disabled(!project.hasSequence || renderController.isRendering || stillExport.isExporting)
         }
     }
 
@@ -197,12 +224,22 @@ struct ContentView: View {
     private func closeSequence() {
         guard !renderController.isRendering else { return }
         playback.stop()
+        stillExport.cancel()
         project.close()
         deflicker.reset()
         frameCache.clear()
         renderController.progress = nil
         renderController.completedURL = nil
         renderController.errorMessage = nil
+        stillExport.errorMessage = nil
+        stillExport.completedURL = nil
+    }
+
+    private func exportCurrentFrame() {
+        stillExport.exportPlayhead(
+            project: project,
+            deflickerAnalysis: deflicker.analysis
+        )
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
@@ -266,6 +303,7 @@ private struct ProjectSessionNotificationsModifier: ViewModifier {
     var openDirectory: (URL) -> Void
     var closeSequence: () -> Void
     var scheduleAutosave: () -> Void
+    var exportFrame: () -> Void
 
     func body(content: Content) -> some View {
         content
@@ -286,6 +324,9 @@ private struct ProjectSessionNotificationsModifier: ViewModifier {
                     frameCache: frameCache,
                     deflickerAnalysis: deflicker.analysis
                 )
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .sisrExportFrame)) { _ in
+                exportFrame()
             }
             .onReceive(NotificationCenter.default.publisher(for: .sisrSetIn)) { _ in
                 project.setInPoint()

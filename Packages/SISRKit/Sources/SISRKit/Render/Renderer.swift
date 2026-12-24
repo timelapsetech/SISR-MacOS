@@ -41,7 +41,6 @@ public actor Renderer {
 
         let pipeline = FramePipeline()
         let start = Date()
-        let rangeFrameCount = rangeFrames.count
         let total = sourceIndices.count
 
         func emit(
@@ -82,40 +81,15 @@ public actor Renderer {
 
         // Deflicker (optional) — analyze the full in/out range, then apply corrections
         // only to sampled output frames. Reuse the inspector's analysis when it matches.
-        var deflickerCorrections = Array(
-            repeating: DeflickerCorrection.identity,
-            count: rangeFrameCount
+        let deflickerCorrections = try await solvedDeflickerCorrections(
+            project: project,
+            range: range,
+            rangeFrames: rangeFrames,
+            pipeline: pipeline,
+            start: start,
+            progress: progress,
+            emitCancelled: { emit(done: 0, cancelled: true) }
         )
-        let deflicker = project.adjustments.deflicker
-        if deflicker.enabled {
-            let key = DeflickerAnalysisKey(project: project)
-            var stats: [DeflickerFrameStats]?
-            if let key, let cached = project.deflickerAnalysis {
-                stats = cached.stats(for: range, key: key)
-            }
-            if stats == nil {
-                stats = try await analyzeDeflicker(
-                    project: project,
-                    urls: rangeFrames.map(\.url),
-                    start: start,
-                    progress: progress,
-                    emitCancelled: { emit(done: 0, cancelled: true) }
-                )
-                if cancelFlag || Task.isCancelled {
-                    emit(done: 0, cancelled: true)
-                    throw RenderError.cancelled
-                }
-                pipeline.clearCaches()
-            }
-            let solution = DeflickerSolver.solve(
-                stats: stats ?? [],
-                settings: deflicker,
-                referenceIndex: deflicker.referenceFrame.map { $0 - range.inIndex }
-            )
-            if solution.corrections.count == rangeFrameCount {
-                deflickerCorrections = solution.corrections
-            }
-        }
 
         if settings.codec == .gif {
             let stream = try GIFWriter.Stream(
@@ -134,12 +108,7 @@ public actor Renderer {
                     let frame = sequence.frames[sourceIndex]
                     let sourceOffset = sourceIndex - range.inIndex
                     try autoreleasepool {
-                        let overlayText = makeOverlayText(
-                            project: project,
-                            sequenceIndex: sourceIndex,
-                            sourceFrame: frame,
-                            total: total
-                        )
+                        let overlayText = project.overlayText(at: sourceIndex)
                         let input = FramePipelineInput(
                             imageURL: frame.url,
                             crop: project.crop,
@@ -199,12 +168,7 @@ public actor Renderer {
                 let frame = sequence.frames[sourceIndex]
                 let sourceOffset = sourceIndex - range.inIndex
                 try autoreleasepool {
-                    let overlayText = makeOverlayText(
-                        project: project,
-                        sequenceIndex: sourceIndex,
-                        sourceFrame: frame,
-                        total: total
-                    )
+                    let overlayText = project.overlayText(at: sourceIndex)
                     let input = FramePipelineInput(
                         imageURL: frame.url,
                         crop: project.crop,
@@ -295,30 +259,156 @@ public actor Renderer {
         return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
 
-    private func makeOverlayText(
+    /// Full-resolution still at `sequenceIndex`, using the same crop, grade, deflicker,
+    /// overlay, and output size as a video / GIF encode of that frame.
+    public func renderStill(
         project: SequenceProjectSnapshot,
         sequenceIndex: Int,
-        sourceFrame: ImageSequenceFrame,
-        total: Int
-    ) -> String {
-        switch project.render.overlay {
-        case .none:
-            return ""
-        case .date:
-            let raw = project.frameDates.indices.contains(sequenceIndex)
-                ? project.frameDates[sequenceIndex]
-                : MetadataReader.extractDateTime(from: sourceFrame.url)
-            return DateOverlayFormatter.format(raw, parts: project.render.dateParts)
-        case .frame:
-            let sequenceTotal = max(1, project.sequence?.frameCount ?? total)
-            return OverlayRenderer.frameOverlayText(
-                sequenceIndex: sequenceIndex,
-                sourceFrameNumber: sourceFrame.frameNumber,
-                mode: project.render.frameNumberMode,
-                pad: project.sequence?.numberWidth ?? 4,
-                totalFrames: sequenceTotal
-            )
+        progress: @Sendable @escaping (RenderProgress) -> Void = { _ in }
+    ) async throws -> CGImage {
+        cancelFlag = false
+
+        guard let sequence = project.sequence else { throw RenderError.noSequence }
+        guard sequence.frames.indices.contains(sequenceIndex) else {
+            throw RenderError.frameFailed(sequenceIndex)
         }
+
+        let outputSize = project.outputSize
+        guard outputSize.width > 0, outputSize.height > 0 else {
+            throw RenderError.invalidOutput
+        }
+
+        let range = project.timeline.clamped(to: sequence.frameCount)
+        let pipeline = FramePipeline()
+        let start = Date()
+
+        progress(RenderProgress(
+            framesDone: 0,
+            framesTotal: 1,
+            statusMessage: "Preparing…"
+        ))
+
+        var correction = DeflickerCorrection.identity
+        let deflicker = project.adjustments.deflicker
+        if deflicker.enabled,
+           sequenceIndex >= range.inIndex,
+           sequenceIndex <= range.outIndex
+        {
+            let rangeFrames = Array(sequence.frames[range.inIndex...range.outIndex])
+            let corrections = try await solvedDeflickerCorrections(
+                project: project,
+                range: range,
+                rangeFrames: rangeFrames,
+                pipeline: pipeline,
+                start: start,
+                progress: progress,
+                emitCancelled: {
+                    progress(RenderProgress(
+                        framesTotal: 1,
+                        isCancelled: true
+                    ))
+                }
+            )
+            let offset = sequenceIndex - range.inIndex
+            if corrections.indices.contains(offset) {
+                correction = corrections[offset]
+            }
+        }
+
+        if cancelFlag || Task.isCancelled {
+            progress(RenderProgress(framesTotal: 1, isCancelled: true))
+            throw RenderError.cancelled
+        }
+
+        let frame = sequence.frames[sequenceIndex]
+        let overlayText = project.overlayText(at: sequenceIndex)
+        let input = FramePipelineInput(
+            imageURL: frame.url,
+            crop: project.crop,
+            adjustments: project.adjustments,
+            outputSize: outputSize,
+            overlay: project.render.overlay,
+            overlayText: overlayText,
+            overlayBackgroundOpacity: project.render.overlayBackgroundOpacity,
+            showOriginal: false,
+            deflicker: correction
+        )
+        guard let image = pipeline.renderCGImage(from: input) else {
+            pipeline.clearCaches()
+            throw RenderError.frameFailed(sequenceIndex)
+        }
+        pipeline.clearCaches()
+        progress(RenderProgress(
+            framesDone: 1,
+            framesTotal: 1,
+            isFinished: true
+        ))
+        return image
+    }
+
+    /// Render the playhead-quality still and write it to `url` (PNG, JPEG, HEIC, or TIFF).
+    public func exportStill(
+        project: SequenceProjectSnapshot,
+        sequenceIndex: Int,
+        to url: URL,
+        format: StillImageFormat? = nil,
+        quality: Double = 0.92,
+        progress: @Sendable @escaping (RenderProgress) -> Void = { _ in }
+    ) async throws -> URL {
+        let image = try await renderStill(
+            project: project,
+            sequenceIndex: sequenceIndex,
+            progress: progress
+        )
+        let resolvedFormat = format ?? StillImageFormat.inferred(from: url)
+        return try StillWriter.write(image, to: url, format: resolvedFormat, quality: quality)
+    }
+
+    private func solvedDeflickerCorrections(
+        project: SequenceProjectSnapshot,
+        range: TimelineRange,
+        rangeFrames: [ImageSequenceFrame],
+        pipeline: FramePipeline,
+        start: Date,
+        progress: @Sendable @escaping (RenderProgress) -> Void,
+        emitCancelled: () -> Void
+    ) async throws -> [DeflickerCorrection] {
+        let rangeFrameCount = rangeFrames.count
+        var corrections = Array(
+            repeating: DeflickerCorrection.identity,
+            count: rangeFrameCount
+        )
+        let deflicker = project.adjustments.deflicker
+        guard deflicker.enabled else { return corrections }
+
+        let key = DeflickerAnalysisKey(project: project)
+        var stats: [DeflickerFrameStats]?
+        if let key, let cached = project.deflickerAnalysis {
+            stats = cached.stats(for: range, key: key)
+        }
+        if stats == nil {
+            stats = try await analyzeDeflicker(
+                project: project,
+                urls: rangeFrames.map(\.url),
+                start: start,
+                progress: progress,
+                emitCancelled: emitCancelled
+            )
+            if cancelFlag || Task.isCancelled {
+                emitCancelled()
+                throw RenderError.cancelled
+            }
+            pipeline.clearCaches()
+        }
+        let solution = DeflickerSolver.solve(
+            stats: stats ?? [],
+            settings: deflicker,
+            referenceIndex: deflicker.referenceFrame.map { $0 - range.inIndex }
+        )
+        if solution.corrections.count == rangeFrameCount {
+            corrections = solution.corrections
+        }
+        return corrections
     }
 }
 
@@ -365,5 +455,28 @@ public struct SequenceProjectSnapshot: Sendable {
             frameDates: project.frameDates,
             deflickerAnalysis: deflickerAnalysis
         )
+    }
+
+    /// Burn-in text for a source frame, matching video / GIF encode.
+    public func overlayText(at sequenceIndex: Int) -> String {
+        guard let sequence, sequence.frames.indices.contains(sequenceIndex) else { return "" }
+        let sourceFrame = sequence.frames[sequenceIndex]
+        switch render.overlay {
+        case .none:
+            return ""
+        case .date:
+            let raw = frameDates.indices.contains(sequenceIndex)
+                ? frameDates[sequenceIndex]
+                : MetadataReader.extractDateTime(from: sourceFrame.url)
+            return DateOverlayFormatter.format(raw, parts: render.dateParts)
+        case .frame:
+            return OverlayRenderer.frameOverlayText(
+                sequenceIndex: sequenceIndex,
+                sourceFrameNumber: sourceFrame.frameNumber,
+                mode: render.frameNumberMode,
+                pad: sequence.numberWidth,
+                totalFrames: max(1, sequence.frameCount)
+            )
+        }
     }
 }

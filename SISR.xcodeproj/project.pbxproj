@@ -15,6 +15,7 @@
 		068DC836A75842FEB7EEFEA1 /* DeflickerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D14E78A2E92643DB8BB37537 /* DeflickerController.swift */; };
 		D875969EC6764E65B0B03D52 /* ProjectPersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C0BB7067E54EB39D1243E5 /* ProjectPersistence.swift */; };
 		34C87B5655E641E0838CE9F1 /* RenderController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5C3D5BC946F4416BBDC73A4 /* RenderController.swift */; };
+		A91C4E27B6D84F1A9E3C70B2 /* StillExportController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C82B5D18A0E74C3D8F1A61C4 /* StillExportController.swift */; };
 		E3F306FCC5AF4884BA6C86E8 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 236DE1708B3E47C9B6EFB41F /* SettingsView.swift */; };
 		2AC7F22DAD8747F18F36C824 /* SiteLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88F7030F7B7F4E42B589BD36 /* SiteLinks.swift */; };
 		5AECB4A0249B40568782B43D /* DeflickerSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE2847A8DF114026BA34F156 /* DeflickerSection.swift */; };
@@ -42,6 +43,7 @@
 		D14E78A2E92643DB8BB37537 /* Services/DeflickerController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DeflickerController.swift; path = Services/DeflickerController.swift; sourceTree = "<group>"; };
 		D0C0BB7067E54EB39D1243E5 /* Services/ProjectPersistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ProjectPersistence.swift; path = Services/ProjectPersistence.swift; sourceTree = "<group>"; };
 		E5C3D5BC946F4416BBDC73A4 /* Services/RenderController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RenderController.swift; path = Services/RenderController.swift; sourceTree = "<group>"; };
+		C82B5D18A0E74C3D8F1A61C4 /* Services/StillExportController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StillExportController.swift; path = Services/StillExportController.swift; sourceTree = "<group>"; };
 		236DE1708B3E47C9B6EFB41F /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SettingsView.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		88F7030F7B7F4E42B589BD36 /* SiteLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SiteLinks.swift; path = SiteLinks.swift; sourceTree = "<group>"; };
 		CE2847A8DF114026BA34F156 /* Views/Inspector/DeflickerSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DeflickerSection.swift; path = Views/Inspector/DeflickerSection.swift; sourceTree = "<group>"; };
@@ -98,6 +100,7 @@
 				D14E78A2E92643DB8BB37537 /* DeflickerController.swift */,
 				D0C0BB7067E54EB39D1243E5 /* ProjectPersistence.swift */,
 				E5C3D5BC946F4416BBDC73A4 /* RenderController.swift */,
+				C82B5D18A0E74C3D8F1A61C4 /* StillExportController.swift */,
 				236DE1708B3E47C9B6EFB41F /* SettingsView.swift */,
 				88F7030F7B7F4E42B589BD36 /* SiteLinks.swift */,
 				CE2847A8DF114026BA34F156 /* DeflickerSection.swift */,
@@ -181,6 +184,7 @@
 				068DC836A75842FEB7EEFEA1 /* DeflickerController.swift in Sources */,
 				D875969EC6764E65B0B03D52 /* ProjectPersistence.swift in Sources */,
 				34C87B5655E641E0838CE9F1 /* RenderController.swift in Sources */,
+				A91C4E27B6D84F1A9E3C70B2 /* StillExportController.swift in Sources */,
 				E3F306FCC5AF4884BA6C86E8 /* SettingsView.swift in Sources */,
 				2AC7F22DAD8747F18F36C824 /* SiteLinks.swift in Sources */,
 				5AECB4A0249B40568782B43D /* DeflickerSection.swift in Sources */,
@@ -233,14 +237,14 @@
 				CODE_SIGN_ENTITLEMENTS = SISR/SISR.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				DEVELOPMENT_TEAM = 2D8MBBQWXH;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = SISR/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.timelapsetech.sisr;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.9;
@@ -254,14 +258,14 @@
 				CODE_SIGN_ENTITLEMENTS = SISR/SISR.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				DEVELOPMENT_TEAM = 2D8MBBQWXH;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = SISR/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.timelapsetech.sisr;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.9;

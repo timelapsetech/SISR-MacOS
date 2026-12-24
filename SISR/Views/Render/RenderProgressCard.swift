@@ -5,6 +5,8 @@ struct RenderFooter: View {
     var project: SequenceProject
     @Bindable var renderController: RenderController
     var frameCache: FrameCache
+    var isExportingStill: Bool = false
+    var exportFrame: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -36,6 +38,18 @@ struct RenderFooter: View {
                     .controlSize(.large)
                     .disabled(!project.hasSequence)
                     .keyboardShortcut("r", modifiers: .command)
+
+                    Button(action: exportFrame) {
+                        Label(
+                            isExportingStill ? "Exporting Frame…" : "Export Frame…",
+                            systemImage: "camera"
+                        )
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .disabled(!project.hasSequence || isExportingStill)
+                    .help("Save a still of the playhead that matches the rendered video (⇧⌘E)")
                 }
             }
         }

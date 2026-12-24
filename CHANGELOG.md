@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-23
+
+### Added
+- **Export frame** — save a still of the playhead with the same crop, grade, deflicker, overlay, and output size as the rendered video. The save panel offers PNG, JPEG, HEIC, or TIFF, with a quality slider for JPEG and HEIC. Use the camera button on the timeline, **Export Frame…** in the sidebar or toolbar, **Render → Export Frame…**, or ⇧⌘E.
+
 ## [1.2.0] - 2026-11-10
 
 ### Added

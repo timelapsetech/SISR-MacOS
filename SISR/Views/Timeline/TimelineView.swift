@@ -5,6 +5,10 @@ struct TimelineView: View {
     @Bindable var project: SequenceProject
     var frameCache: FrameCache
     var playback: PlaybackController
+    var isExportingStill: Bool = false
+    var stillExportStatus: String? = nil
+    var canExportStill: Bool = true
+    var exportStill: () -> Void = {}
 
     /// 1 = fit entire sequence in the viewport; higher values zoom in (scrollable).
     @State private var timelineZoom: CGFloat = 1
@@ -45,6 +49,24 @@ struct TimelineView: View {
                         ? "Pause In→Out"
                         : "Play In to Out (⇧Space)"
                 )
+
+                Button(action: exportStill) {
+                    if isExportingStill {
+                        ProgressView()
+                            .controlSize(.small)
+                            .frame(width: 28, height: 28)
+                    } else {
+                        Image(systemName: "camera")
+                            .font(.system(size: 13, weight: .semibold))
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                }
+                .buttonStyle(.borderless)
+                .disabled(!project.hasSequence || !canExportStill || isExportingStill)
+                .help(isExportingStill
+                      ? (stillExportStatus ?? "Exporting frame…")
+                      : "Export frame at playhead (⇧⌘E)")
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(frameLabel)

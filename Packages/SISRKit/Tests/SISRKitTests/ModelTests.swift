@@ -59,6 +59,18 @@ struct ModelTests {
             outputSize: nil
         )
         #expect(name2.hasSuffix(".mp4"))
+
+        settings.preset = .p1080
+        settings.overlay = .date
+        let still = OutputNaming.stillFilename(
+            baseName: "clip",
+            settings: settings,
+            cropLabel: "p1080",
+            outputSize: PixelSize(width: 1920, height: 1080),
+            sequenceIndex: 11,
+            pad: 4
+        )
+        #expect(still == "clip_p1080_date_frame0012.png")
     }
 
     @Test func resolutionCheckNative() {
