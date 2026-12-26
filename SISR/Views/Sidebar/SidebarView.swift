@@ -261,7 +261,7 @@ struct EncodeSection: View {
                 }
             }
 
-            LabeledContent("Duration") {
+            LabeledContent(project.render.codec.isImageSequence ? "Output" : "Duration") {
                 Text(durationLabel)
                     .font(.system(.body, design: .monospaced))
                     .foregroundStyle(.secondary)
@@ -280,6 +280,12 @@ struct EncodeSection: View {
 
     private var durationLabel: String {
         let frames = project.outputFrameCount
+        if project.render.codec.isImageSequence {
+            if project.render.speed != .x1 {
+                return "\(frames) frames · \(project.render.speed.displayName)"
+            }
+            return "\(frames) frames"
+        }
         let secs = project.durationSeconds
         if project.render.speed != .x1 {
             return "\(frames) fr · \(String(format: "%.1f", secs)) s · \(project.render.speed.displayName)"
@@ -302,11 +308,33 @@ struct DestinationSection: View {
                 action: pickOutputFolder
             )
 
-            TextField("File name", text: $project.render.outputBaseName)
+            TextField(
+                project.render.codec.isImageSequence ? "Sequence name" : "File name",
+                text: $project.render.outputBaseName
+            )
                 .textFieldStyle(.roundedBorder)
 
             DisclosureGroup(isExpanded: $showDetails) {
-                if let preview = previewFilename {
+                if project.render.codec.isImageSequence {
+                    if let folder = previewFilename {
+                        LabeledContent("Folder") {
+                            Text("\(folder)/")
+                                .font(.system(.caption, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.trailing)
+                        }
+                    }
+                    if let frames = previewSequenceFrames {
+                        LabeledContent("Frames") {
+                            Text(frames)
+                                .font(.system(.caption, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(3)
+                                .multilineTextAlignment(.trailing)
+                        }
+                    }
+                } else if let preview = previewFilename {
                     LabeledContent("Writes as") {
                         Text(preview)
                             .font(.system(.caption, design: .monospaced))
@@ -318,7 +346,7 @@ struct DestinationSection: View {
             } label: {
                 DisclosureLabel(
                     title: "Filename preview",
-                    subtitle: showDetails ? nil : previewFilename
+                    subtitle: showDetails ? nil : previewSummary
                 )
             }
         } header: {
@@ -335,6 +363,80 @@ struct DestinationSection: View {
             outputSize: project.outputPixelSize,
             shotName: project.activeShotName
         )
+    }
+
+    private var previewSummary: String? {
+        guard let name = previewFilename else { return nil }
+        if project.render.codec.isImageSequence, let first = firstSequenceFrameName {
+            return "\(name)/\(first)"
+        }
+        return name
+    }
+
+    private var firstSequenceFrameName: String? {
+        guard let details = sequencePreviewDetails else { return nil }
+        return details.first
+    }
+
+    private var previewSequenceFrames: String? {
+        guard let details = sequencePreviewDetails else { return nil }
+        if let last = details.last, last != details.first {
+            return "\(details.first) … \(last)"
+        }
+        return details.first
+    }
+
+    private var sequencePreviewDetails: (first: String, last: String?)? {
+        guard !project.render.outputBaseName.isEmpty else { return nil }
+        let seqSettings = project.render.imageSequenceEncode
+        let format = seqSettings.format.resolved(for: project.sequence?.ext)
+        let range = project.timeline.clamped(to: project.frameCount)
+        let sampled = project.hasSequence ? project.render.sampledSourceIndices(in: range) : []
+        let count = max(1, sampled.count)
+
+        let firstNumber: Int
+        let lastNumber: Int?
+        let maxSourceNum: Int?
+        switch seqSettings.numbering {
+        case .sequential:
+            firstNumber = 1
+            lastNumber = count > 1 ? count : nil
+            maxSourceNum = nil
+        case .sourceNumbers:
+            if let sequence = project.sequence, !sampled.isEmpty {
+                firstNumber = sequence.frames[sampled[0]].frameNumber
+                lastNumber = sampled.count > 1 ? sequence.frames[sampled[sampled.count - 1]].frameNumber : nil
+                maxSourceNum = sampled.map { sequence.frames[$0].frameNumber }.max()
+            } else {
+                firstNumber = 1
+                lastNumber = nil
+                maxSourceNum = nil
+            }
+        }
+
+        let pad = OutputNaming.sequencePadWidth(
+            numbering: seqSettings.numbering,
+            frameCount: count,
+            sourceNumberWidth: project.sequence?.numberWidth ?? 4,
+            maxSourceFrameNumber: maxSourceNum
+        )
+        let first = OutputNaming.sequenceFrameFilename(
+            baseName: project.render.outputBaseName,
+            shotName: project.activeShotName,
+            frameNumber: firstNumber,
+            pad: pad,
+            format: format
+        )
+        let last = lastNumber.map {
+            OutputNaming.sequenceFrameFilename(
+                baseName: project.render.outputBaseName,
+                shotName: project.activeShotName,
+                frameNumber: $0,
+                pad: pad,
+                format: format
+            )
+        }
+        return (first, last)
     }
 
     private func pickOutputFolder() {
@@ -369,6 +471,10 @@ struct CodecSection: View {
                 }
             }
 
+            if project.render.codec.isImageSequence {
+                imageSequenceControls
+            }
+
             if supportsBitrateControls {
                 DisclosureGroup(isExpanded: $showAdvanced) {
                     bitrateAdvancedControls
@@ -380,8 +486,80 @@ struct CodecSection: View {
                 }
             }
         } header: {
-            PanelSectionHeader(title: "Codec", systemImage: "film")
+            PanelSectionHeader(
+                title: "Codec",
+                systemImage: project.render.codec.isImageSequence ? "photo.stack" : "film"
+            )
         }
+    }
+
+    @ViewBuilder
+    private var imageSequenceControls: some View {
+        let resolvedFormat = project.render.imageSequenceEncode.format.resolved(
+            for: project.sequence?.ext
+        )
+        let qualityPercent = Int((project.render.imageSequenceEncode.clampedQuality * 100).rounded())
+
+        Picker("Image format", selection: $project.render.imageSequenceEncode.format) {
+            ForEach(ImageSequenceFormat.allCases) { format in
+                Text(imageFormatOptionLabel(format)).tag(format)
+            }
+        }
+
+        if resolvedFormat.isLossy {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Quality")
+                    Spacer()
+                    Text("\(qualityPercent)%")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+                Slider(
+                    value: Binding(
+                        get: { project.render.imageSequenceEncode.clampedQuality },
+                        set: { project.render.imageSequenceEncode.quality = ImageSequenceEncodeSettings.clampQuality($0) }
+                    ),
+                    in: 0.1...1.0
+                )
+                .controlSize(.small)
+                .onTapGesture(count: 2) {
+                    project.render.imageSequenceEncode.quality = 1.0
+                }
+                Text(
+                    project.render.imageSequenceEncode.clampedQuality >= 0.999
+                        ? "Maximum \(resolvedFormat.displayName) quality. Unchanged frames matching source format copy losslessly."
+                        : "Lower quality reduces file size with additional \(resolvedFormat.displayName) compression."
+                )
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } else {
+            Text("Lossless \(resolvedFormat.displayName) encoding (preserves 16-bit source depth and color profile).")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+
+        Picker("Numbering", selection: $project.render.imageSequenceEncode.numbering) {
+            ForEach(ImageSequenceNumbering.allCases) { mode in
+                Text(mode.displayName).tag(mode)
+            }
+        }
+
+        if !project.render.imageSequenceEncode.usesDefaultSettings {
+            Button("Reset to defaults") {
+                project.render.imageSequenceEncode.resetToDefaults()
+            }
+            .controlSize(.small)
+        }
+    }
+
+    private func imageFormatOptionLabel(_ format: ImageSequenceFormat) -> String {
+        guard format == .matchSource else { return format.displayName }
+        let resolved = format.resolved(for: project.sequence?.ext)
+        return "Match source (\(resolved.displayName))"
     }
 
     @ViewBuilder
@@ -491,7 +669,7 @@ struct CodecSection: View {
     private var supportsBitrateControls: Bool {
         switch project.render.codec {
         case .h264, .hevc: return true
-        case .prores, .proresHQ, .gif: return false
+        case .prores, .proresHQ, .gif, .imageSequence: return false
         }
     }
 

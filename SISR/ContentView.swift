@@ -269,7 +269,7 @@ struct ContentView: View {
                     deflicker: deflicker
                 )
             } label: {
-                Label("Render", systemImage: "film")
+                Label("Render", systemImage: project.render.codec.isImageSequence ? "photo.stack" : "film")
             }
             .keyboardShortcut("r", modifiers: .command)
             .disabled(!project.hasSequence || renderController.isRendering)

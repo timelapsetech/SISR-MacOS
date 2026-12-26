@@ -36,7 +36,7 @@ struct RenderFooter: View {
                             deflicker: deflicker
                         )
                     } label: {
-                        Label("Render", systemImage: "film")
+                        Label("Render", systemImage: project.render.codec.isImageSequence ? "photo.stack" : "film")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
@@ -62,12 +62,20 @@ struct RenderFooter: View {
 
     private var summaryLine: String {
         let size = project.outputPixelSize.label
-        let codec = project.render.codec.displayName
+        let formatLabel: String
+        if project.render.codec.isImageSequence {
+            let resolved = project.render.imageSequenceEncode.format.resolved(
+                for: project.sequence?.ext
+            )
+            formatLabel = "\(resolved.displayName) sequence"
+        } else {
+            formatLabel = project.render.codec.displayName
+        }
         let frames = project.outputFrameCount
         if project.render.speed != .x1 {
-            return "\(size) · \(codec) · \(frames) frames · \(project.render.speed.displayName)"
+            return "\(size) · \(formatLabel) · \(frames) frames · \(project.render.speed.displayName)"
         }
-        return "\(size) · \(codec) · \(frames) frames"
+        return "\(size) · \(formatLabel) · \(frames) frames"
     }
 }
 

@@ -41,7 +41,7 @@ public actor Renderer {
             withIntermediateDirectories: true
         )
 
-        let pipeline = FramePipeline()
+        let pipeline = FramePipeline(highPrecision: settings.codec.isImageSequence)
         let start = Date()
         let total = sourceIndices.count
 
@@ -51,13 +51,15 @@ public actor Renderer {
             finished: Bool = false,
             cancelled: Bool = false,
             error: String? = nil,
-            status: String? = nil
+            status: String? = nil,
+            byteCountOverride: Int64? = nil
         ) {
             let elapsed = Date().timeIntervalSince(start)
             let fps = elapsed > 0 ? Double(done) / elapsed : 0
             let remaining = done > 0 ? (elapsed / Double(done)) * Double(total - done) : nil
-            var byteCount: Int64?
-            if FileManager.default.fileExists(atPath: outputURL.path),
+            var byteCount = byteCountOverride
+            if byteCount == nil,
+               FileManager.default.fileExists(atPath: outputURL.path),
                let attrs = try? FileManager.default.attributesOfItem(atPath: outputURL.path),
                let size = attrs[.size] as? NSNumber
             {
@@ -93,6 +95,85 @@ public actor Renderer {
             emitCancelled: { emit(done: 0, cancelled: true) },
             onDeflickerAnalysis: onDeflickerAnalysis
         )
+
+        if settings.codec == .imageSequence {
+            guard outputSize.width > 0, outputSize.height > 0 else {
+                throw RenderError.invalidOutput
+            }
+            let seqSettings = settings.imageSequenceEncode
+            let resolvedFormat = seqSettings.format.resolved(for: sequence.ext)
+            let maxSourceNum = sourceIndices.map { sequence.frames[$0].frameNumber }.max()
+            let padWidth = OutputNaming.sequencePadWidth(
+                numbering: seqSettings.numbering,
+                frameCount: total,
+                sourceNumberWidth: sequence.numberWidth,
+                maxSourceFrameNumber: maxSourceNum
+            )
+            let writer = try ImageSequenceWriter(
+                directoryURL: outputURL,
+                baseName: settings.outputBaseName,
+                shotName: project.shotName,
+                format: resolvedFormat,
+                quality: seqSettings.clampedQuality,
+                numbering: seqSettings.numbering,
+                padWidth: padWidth
+            )
+            outputURL = writer.resolvedDirectoryURL
+            do {
+                for (i, sourceIndex) in sourceIndices.enumerated() {
+                    if cancelFlag || Task.isCancelled {
+                        writer.cancel()
+                        emit(done: i, cancelled: true, byteCountOverride: 0)
+                        throw RenderError.cancelled
+                    }
+                    let frame = sequence.frames[sourceIndex]
+                    let sourceOffset = sourceIndex - range.inIndex
+                    let wantsThumb = i == 0 || i == total - 1 || i % 8 == 0
+                    try autoreleasepool {
+                        let overlayText = project.overlayText(at: sourceIndex)
+                        let input = FramePipelineInput(
+                            imageURL: frame.url,
+                            crop: project.crop,
+                            adjustments: project.adjustments,
+                            outputSize: outputSize,
+                            overlay: settings.overlay,
+                            overlayText: overlayText,
+                            shotNameOverlayText: project.shotNameOverlayText,
+                            overlayBackgroundOpacity: settings.overlayBackgroundOpacity,
+                            showOriginal: false,
+                            deflicker: deflickerCorrections[sourceOffset]
+                        )
+                        let result = try writer.writeFrame(
+                            sourceURL: frame.url,
+                            outputIndex: i,
+                            sourceFrameNumber: frame.frameNumber,
+                            input: input,
+                            pipeline: pipeline,
+                            makeThumbnail: wantsThumb
+                        )
+                        let thumb = result.thumbnail.map {
+                            NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height))
+                        }
+                        emit(
+                            done: i + 1,
+                            thumb: thumb,
+                            byteCountOverride: writer.totalBytesWritten
+                        )
+                    }
+                    if i % 24 == 0 {
+                        pipeline.clearCaches()
+                    }
+                    await Task.yield()
+                }
+                pipeline.clearCaches()
+                emit(done: total, finished: true, byteCountOverride: writer.totalBytesWritten)
+                return outputURL
+            } catch {
+                writer.cancel()
+                pipeline.clearCaches()
+                throw error
+            }
+        }
 
         if settings.codec == .gif {
             let stream = try GIFWriter.Stream(

@@ -441,6 +441,82 @@ struct DeflickerTests {
         #expect(thirdProbe.sawDeflicker)
     }
 
+    @Test func imageSequenceRenderReusesMatchingAnalysis() async throws {
+        let root = try TestSupport.makeTempDir(prefix: "sisr-deflicker-seq-cache")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sequenceDir = root.appendingPathComponent("seq", isDirectory: true)
+        let outputDir = root.appendingPathComponent("out", isDirectory: true)
+        try FileManager.default.createDirectory(at: sequenceDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+        let spec = try TestSupport.writeSolidSequence(
+            directory: sequenceDir, frameCount: 4, width: 64, height: 36, red: 0.4, green: 0.4, blue: 0.4
+        )
+
+        let project = SequenceProject()
+        try project.load(directory: sequenceDir)
+        project.render.codec = .imageSequence
+        project.applyPreset(.original)
+        project.adjustments.deflicker = DeflickerSettings(enabled: true)
+        project.render.outputDirectoryPath = outputDir.path
+        project.render.outputBaseName = "cached_seq"
+
+        var snapshot = SequenceProjectSnapshot(from: project)
+        let key = try #require(DeflickerAnalysisKey(project: snapshot))
+        snapshot.deflickerAnalysis = DeflickerAnalysis(
+            key: key,
+            startIndex: 0,
+            stats: Array(repeating: DeflickerAnalyzer.neutralStats, count: spec.frameCount)
+        )
+
+        let probe = TestSupport.ProgressProbe()
+        _ = try await Renderer().render(project: snapshot, progress: probe.handler)
+        #expect(probe.finished)
+        #expect(!probe.sawDeflicker)
+    }
+
+    @Test func switchingToImageSequenceDoesNotChangeDeflickerKeyForEvenSources() throws {
+        let root = try TestSupport.makeTempDir(prefix: "sisr-deflicker-seq-key")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sequenceDir = root.appendingPathComponent("seq", isDirectory: true)
+        try FileManager.default.createDirectory(at: sequenceDir, withIntermediateDirectories: true)
+        _ = try TestSupport.writeSolidSequence(
+            directory: sequenceDir, frameCount: 3, width: 64, height: 36, red: 0.3, green: 0.3, blue: 0.3
+        )
+
+        let project = SequenceProject()
+        try project.load(directory: sequenceDir)
+        project.render.codec = .h264
+        project.applyPreset(.original)
+        let videoKey = try #require(DeflickerAnalysisKey(project: SequenceProjectSnapshot(from: project)))
+
+        project.render.codec = .imageSequence
+        let sequenceKey = try #require(DeflickerAnalysisKey(project: SequenceProjectSnapshot(from: project)))
+        #expect(videoKey == sequenceKey)
+        #expect(project.outputPixelSize == PixelSize(width: 64, height: 36))
+    }
+
+    @Test func switchingToImageSequenceChangesOutputSizeAndDeflickerKeyForOddSources() throws {
+        let root = try TestSupport.makeTempDir(prefix: "sisr-deflicker-odd-key")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sequenceDir = root.appendingPathComponent("seq", isDirectory: true)
+        try FileManager.default.createDirectory(at: sequenceDir, withIntermediateDirectories: true)
+        _ = try TestSupport.writeSolidSequence(
+            directory: sequenceDir, frameCount: 3, width: 65, height: 37, red: 0.3, green: 0.3, blue: 0.3
+        )
+
+        let project = SequenceProject()
+        try project.load(directory: sequenceDir)
+        project.render.codec = .h264
+        project.applyPreset(.original)
+        let videoSize = project.outputPixelSize
+        let videoKey = try #require(DeflickerAnalysisKey(project: SequenceProjectSnapshot(from: project)))
+
+        project.render.codec = .imageSequence
+        let sequenceKey = try #require(DeflickerAnalysisKey(project: SequenceProjectSnapshot(from: project)))
+        #expect(videoSize != project.outputPixelSize)
+        #expect(videoKey != sequenceKey)
+    }
+
     @Test func stillRenderReusesMatchingAnalysis() async throws {
         let root = try TestSupport.makeTempDir(prefix: "sisr-deflicker-still-cache")
         defer { try? FileManager.default.removeItem(at: root) }

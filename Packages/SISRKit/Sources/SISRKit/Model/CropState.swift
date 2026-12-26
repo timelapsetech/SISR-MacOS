@@ -49,6 +49,15 @@ public struct CropState: Codable, Equatable, Sendable {
         self.aspectLock = aspectLock
     }
 
+    /// True when the normalized crop rectangle spans the full frame (`0, 0, 1, 1`).
+    public var isFullFrameRect: Bool {
+        let r = sanitizedNormalizedRect
+        return abs(r.origin.x) < 1e-6
+            && abs(r.origin.y) < 1e-6
+            && abs(r.size.width - 1) < 1e-6
+            && abs(r.size.height - 1) < 1e-6
+    }
+
     public func pixelRect(sourceSize: CGSize) -> CGRect {
         guard GeometryUtil.isValidSize(sourceSize) else { return .zero }
         let r = sanitizedNormalizedRect

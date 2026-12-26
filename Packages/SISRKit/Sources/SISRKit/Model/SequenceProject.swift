@@ -194,7 +194,17 @@ public final class SequenceProject {
     }
 
     public var cropPixelSize: PixelSize {
-        crop.pixelSize(sourceSize: orientedSourceSize)
+        if render.codec.isImageSequence,
+           crop.isFullFrameRect,
+           orientedSourceSize.width > 0,
+           orientedSourceSize.height > 0
+        {
+            return PixelSize(
+                width: GeometryUtil.safeInt(orientedSourceSize.width.rounded()),
+                height: GeometryUtil.safeInt(orientedSourceSize.height.rounded())
+            )
+        }
+        return crop.pixelSize(sourceSize: orientedSourceSize)
     }
 
     public var outputPixelSize: PixelSize {
@@ -453,9 +463,6 @@ public final class SequenceProject {
     /// Restore a full-frame crop locked to the source aspect (clears straighten / flips).
     public func resetCropToFullFrame() {
         crop = .fullFrame
-        if GeometryUtil.isValidSize(sourceSize) {
-            crop.setAspectLock(.matchSource, sourceSize: sourceSize)
-        }
     }
 
     public func setInPoint() {

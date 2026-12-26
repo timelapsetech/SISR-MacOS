@@ -68,6 +68,7 @@ public enum OutputCodec: String, Codable, CaseIterable, Sendable, Identifiable {
     case prores
     case proresHQ
     case gif
+    case imageSequence
 
     public var id: String { rawValue }
 
@@ -78,7 +79,12 @@ public enum OutputCodec: String, Codable, CaseIterable, Sendable, Identifiable {
         case .prores: return "ProRes"
         case .proresHQ: return "ProRes HQ"
         case .gif: return "GIF"
+        case .imageSequence: return "Image Sequence"
         }
+    }
+
+    public var isImageSequence: Bool {
+        self == .imageSequence
     }
 
     public var fileExtension: String {
@@ -86,6 +92,7 @@ public enum OutputCodec: String, Codable, CaseIterable, Sendable, Identifiable {
         case .h264, .hevc: return "mp4"
         case .prores, .proresHQ: return "mov"
         case .gif: return "gif"
+        case .imageSequence: return ""
         }
     }
 
@@ -97,7 +104,128 @@ public enum OutputCodec: String, Codable, CaseIterable, Sendable, Identifiable {
         case .prores: return "prores"
         case .proresHQ: return "proreshq"
         case .gif: return "gif"
+        case .imageSequence: return "seq"
         }
+    }
+}
+
+/// Output image file encoding for Image Sequence renders.
+/// Defaults to matching the incoming sequence's format (falling back to JPEG).
+public enum ImageSequenceFormat: String, Codable, CaseIterable, Sendable, Identifiable {
+    case matchSource
+    case jpeg
+    case png
+    case heic
+    case tiff
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .matchSource: return "Match source"
+        case .jpeg: return "JPEG"
+        case .png: return "PNG"
+        case .heic: return "HEIC"
+        case .tiff: return "TIFF"
+        }
+    }
+
+    /// Resolve to a concrete `StillImageFormat` given the incoming sequence's extension (e.g. ".jpg").
+    public func resolved(for sourceExtension: String?) -> StillImageFormat {
+        switch self {
+        case .matchSource:
+            return Self.inferredFromSource(extension: sourceExtension)
+        case .jpeg: return .jpeg
+        case .png: return .png
+        case .heic: return .heic
+        case .tiff: return .tiff
+        }
+    }
+
+    /// Infer the default still format from a source filename extension; falls back to JPEG.
+    public static func inferredFromSource(extension ext: String?) -> StillImageFormat {
+        guard let ext else { return .jpeg }
+        let cleaned = ext
+            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            .lowercased()
+        switch cleaned {
+        case "jpg", "jpeg": return .jpeg
+        case "png": return .png
+        case "heic", "heif": return .heic
+        case "tif", "tiff": return .tiff
+        default: return .jpeg
+        }
+    }
+}
+
+/// How output frames are numbered inside a rendered image sequence folder.
+public enum ImageSequenceNumbering: String, Codable, CaseIterable, Sendable, Identifiable {
+    /// Consecutive 1-based numbering (`0001`, `0002`, …), even after trimming or speed sampling.
+    case sequential
+    /// Preserve each frame's original source filename number.
+    case sourceNumbers
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .sequential: return "Sequential (0001, 0002…)"
+        case .sourceNumbers: return "Source numbers"
+        }
+    }
+}
+
+/// Configuration for Image Sequence renders.
+/// Defaults to matching source encoding (or JPEG) at maximum quality (1.0) with sequential numbering.
+public struct ImageSequenceEncodeSettings: Codable, Equatable, Sendable {
+    public var format: ImageSequenceFormat
+    /// Compression quality for lossy formats (JPEG / HEIC), 0.1…1.0. Defaults to 1.0 (highest quality).
+    public var quality: Double
+    /// Output frame numbering mode. Defaults to sequential (`0001`, `0002`, …).
+    public var numbering: ImageSequenceNumbering
+
+    public static let `default` = ImageSequenceEncodeSettings()
+
+    public init(
+        format: ImageSequenceFormat = .matchSource,
+        quality: Double = 1.0,
+        numbering: ImageSequenceNumbering = .sequential
+    ) {
+        self.format = format
+        self.quality = Self.clampQuality(quality)
+        self.numbering = numbering
+    }
+
+    public var clampedQuality: Double {
+        Self.clampQuality(quality)
+    }
+
+    public static func clampQuality(_ value: Double) -> Double {
+        guard value.isFinite else { return 1.0 }
+        return min(1.0, max(0.1, value))
+    }
+
+    public var usesDefaultSettings: Bool {
+        format == .matchSource
+            && abs(clampedQuality - 1.0) < 0.0001
+            && numbering == .sequential
+    }
+
+    public mutating func resetToDefaults() {
+        format = .matchSource
+        quality = 1.0
+        numbering = .sequential
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case format, quality, numbering
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        format = try c.decodeIfPresent(ImageSequenceFormat.self, forKey: .format) ?? .matchSource
+        quality = Self.clampQuality(try c.decodeIfPresent(Double.self, forKey: .quality) ?? 1.0)
+        numbering = try c.decodeIfPresent(ImageSequenceNumbering.self, forKey: .numbering) ?? .sequential
     }
 }
 
@@ -123,6 +251,8 @@ public struct RenderSettings: Codable, Equatable, Sendable {
     public var outputBaseName: String
     /// Advanced H.264 / HEVC bitrate & quality overrides (`nil` fields = auto defaults).
     public var videoEncode: VideoEncodeSettings
+    /// Image sequence format, quality, and numbering settings.
+    public var imageSequenceEncode: ImageSequenceEncodeSettings
 
     public static let `default` = RenderSettings()
 
@@ -143,7 +273,8 @@ public struct RenderSettings: Codable, Equatable, Sendable {
         outputDirectoryBookmark: Data? = nil,
         outputDirectoryPath: String? = nil,
         outputBaseName: String = "render",
-        videoEncode: VideoEncodeSettings = .automatic
+        videoEncode: VideoEncodeSettings = .automatic,
+        imageSequenceEncode: ImageSequenceEncodeSettings = .default
     ) {
         self.preset = preset
         self.customSize = customSize
@@ -162,13 +293,14 @@ public struct RenderSettings: Codable, Equatable, Sendable {
         self.outputDirectoryPath = outputDirectoryPath
         self.outputBaseName = outputBaseName
         self.videoEncode = videoEncode
+        self.imageSequenceEncode = imageSequenceEncode
     }
 
     private enum CodingKeys: String, CodingKey {
         case preset, customSize, maxWidth, maxHeight, landscape, codec, fps, speed
         case overlay, dateParts, frameNumberMode, overlayBackgroundOpacity, showShotNameOverlay
         case outputDirectoryBookmark, outputDirectoryPath, outputBaseName
-        case videoEncode
+        case videoEncode, imageSequenceEncode
     }
 
     public init(from decoder: Decoder) throws {
@@ -192,6 +324,10 @@ public struct RenderSettings: Codable, Equatable, Sendable {
         outputDirectoryPath = try c.decodeIfPresent(String.self, forKey: .outputDirectoryPath)
         outputBaseName = try c.decodeIfPresent(String.self, forKey: .outputBaseName) ?? "render"
         videoEncode = try c.decodeIfPresent(VideoEncodeSettings.self, forKey: .videoEncode) ?? .automatic
+        imageSequenceEncode = try c.decodeIfPresent(
+            ImageSequenceEncodeSettings.self,
+            forKey: .imageSequenceEncode
+        ) ?? .default
     }
 
     public static func clampOpacity(_ value: Double) -> Double {
@@ -238,9 +374,9 @@ public struct RenderSettings: Codable, Equatable, Sendable {
     public func outputPixelSize(cropSize: PixelSize) -> PixelSize {
         switch preset {
         case .original:
-            return cropSize.even
+            return finalizeOutputSize(cropSize)
         case .custom:
-            return customSize.even
+            return finalizeOutputSize(customSize)
         case .fitWithin:
             // Scale the crop/frame down to fit within max bounds — never crop, never upscale.
             guard cropSize.width > 0, cropSize.height > 0 else {
@@ -259,22 +395,29 @@ public struct RenderSettings: Codable, Equatable, Sendable {
                 scale = maxH / h
             }
             guard scale.isFinite else {
-                return cropSize.even
+                return finalizeOutputSize(cropSize)
             }
             scale = min(1, scale)
             w *= scale
             h *= scale
-            return PixelSize(
+            return finalizeOutputSize(PixelSize(
                 width: GeometryUtil.safeInt(w.rounded()),
                 height: GeometryUtil.safeInt(h.rounded())
-            ).even
+            ))
         default:
-            guard var size = preset.fixedPixelSize else { return cropSize.even }
+            guard var size = preset.fixedPixelSize else { return finalizeOutputSize(cropSize) }
             if !landscape, let swapped = swappedSize(size) {
                 size = swapped
             }
-            return size.even
+            return finalizeOutputSize(size)
         }
+    }
+
+    private func finalizeOutputSize(_ size: PixelSize) -> PixelSize {
+        if codec.isImageSequence {
+            return PixelSize(width: max(0, size.width), height: max(0, size.height))
+        }
+        return size.even
     }
 
     private func swappedSize(_ size: PixelSize) -> PixelSize? {

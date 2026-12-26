@@ -38,7 +38,7 @@ public enum VideoBitrate {
             bps = h264BitsPerSecond(width: width, height: height)
         case .hevc:
             bps = hevcBitsPerSecond(width: width, height: height)
-        case .prores, .proresHQ, .gif:
+        case .prores, .proresHQ, .gif, .imageSequence:
             return 0
         }
         return Double(bps) / 1_000_000

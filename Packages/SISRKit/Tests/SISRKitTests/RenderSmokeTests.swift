@@ -40,13 +40,26 @@ struct RenderSmokeTests {
         let probe = TestSupport.ProgressProbe()
         let url = try await Renderer().render(project: snapshot, progress: probe.handler)
 
-        #expect(FileManager.default.fileExists(atPath: url.path))
-        #expect(url.pathExtension.lowercased() == codec.fileExtension)
-        let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
-        let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
-        // Tiny GIFs can be under 500 bytes; video containers are larger.
-        let minimum: Int64 = codec == .gif ? 200 : 500
-        #expect(size > minimum)
+        if codec == .imageSequence {
+            var isDir: ObjCBool = false
+            #expect(FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir))
+            #expect(isDir.boolValue)
+            let scanned = try SequenceScanner.scanDirectory(url)
+            #expect(scanned.frameCount == 3)
+            for frame in scanned.frames {
+                let attrs = try FileManager.default.attributesOfItem(atPath: frame.url.path)
+                let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+                #expect(size > 200)
+            }
+        } else {
+            #expect(FileManager.default.fileExists(atPath: url.path))
+            #expect(url.pathExtension.lowercased() == codec.fileExtension)
+            let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+            let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+            // Tiny GIFs can be under 500 bytes; video containers are larger.
+            let minimum: Int64 = codec == .gif ? 200 : 500
+            #expect(size > minimum)
+        }
         #expect(probe.finished)
     }
 

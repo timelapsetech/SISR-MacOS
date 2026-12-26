@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-26
+
+### Added
+- **Image Sequence output** — render a numbered stills folder instead of a movie or GIF. Choose Match source, JPEG, PNG, HEIC, or TIFF. Defaults copy matching source files byte-for-byte when nothing is cropped, graded, or overlaid, and otherwise keep the source color profile and 16-bit depth for PNG/TIFF. JPEG and HEIC default to 100% quality. Frames are numbered `0001`, `0002`, … by default, or you can keep the source frame numbers. The render writes a subfolder in the destination (for example `sunset_seq/`) so the stills stay together.
+
+### Changed
+- **Image Sequence sizing** — Native size keeps the exact source (or crop) pixel dimensions, including odd widths and heights, instead of rounding down to even video sizes.
+
 ## [1.4.0] - 2026-12-24
 
 ### Added

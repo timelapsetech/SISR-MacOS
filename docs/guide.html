@@ -6,7 +6,7 @@
     <title>Mac user guide — SISR</title>
     <meta
       name="description"
-      content="How to use the native SISR Mac app: open a sequence, save optional shots and projects, preview, crop, color, bitrate, deflicker, and render MP4, MOV, or GIF."
+      content="How to use the native SISR Mac app: open a sequence, save optional shots and projects, preview, crop, color, bitrate, deflicker, and render MP4, MOV, GIF, or a numbered stills sequence."
     />
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png" />
     <link rel="apple-touch-icon" href="assets/icon-128.png" />
@@ -330,8 +330,14 @@
           </li>
           <li>
             <strong>Codec</strong> sits below <strong>Destination</strong>. Default (H.264)
-            writes everyday MP4; HEVC, ProRes, ProRes HQ, and GIF are in the same menu.
-            Codec and bitrate stay with the project when you switch shots.
+            writes everyday MP4; HEVC, ProRes, ProRes HQ, GIF, and Image Sequence are in
+            the same menu. Codec and bitrate stay with the project when you switch shots.
+          </li>
+          <li>
+            <strong>Image Sequence</strong> writes a subfolder of numbered stills
+            (<code>name_0001.jpg</code>, <code>name_0002.jpg</code>, …). Defaults match the
+            source format at maximum quality. You can also pick JPEG, PNG, HEIC, or TIFF,
+            lower JPEG/HEIC quality, or keep the source frame numbers.
           </li>
           <li>
             <strong>Bitrate &amp; quality</strong> — collapsed by default. The summary shows
@@ -423,7 +429,7 @@
         <h2>Render</h2>
         <ol class="steps">
           <li>Confirm size, orientation, codec, and in/out.</li>
-          <li>Click <strong>Render</strong> and choose where to save the file if prompted.</li>
+          <li>Click <strong>Render</strong> and choose where to save the file or sequence folder if prompted.</li>
           <li>
             Watch the progress card. You can cancel an in-flight render from the UI.
           </li>

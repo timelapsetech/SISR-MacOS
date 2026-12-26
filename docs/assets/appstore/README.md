@@ -32,7 +32,7 @@ Upload one size set consistently (prefer **2880×1800** when Connect offers it).
 - Screenshots show **real SISR UI** (not mock chrome).
 - Marketing text sits **outside** the app window.
 - No pricing, rankings, “#1”, or competitor claims.
-- Copy matches actual features (sequence folders → MP4/MOV/GIF).
+- Copy matches actual features (sequence folders → MP4/MOV/GIF or a numbered stills sequence).
 
 ### Regenerate
 

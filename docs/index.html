@@ -6,7 +6,7 @@
     <title>SISR — Simple Image Sequence Renderer for Mac</title>
     <meta
       name="description"
-      content="Native Mac app to turn numbered photo sequences into MP4, MOV, or GIF. Preview, crop, color, deflicker time-lapse, and encode with AVFoundation. Free on the Mac App Store."
+      content="Native Mac app to turn numbered photo sequences into MP4, MOV, GIF, or a new stills sequence. Preview, crop, color, deflicker time-lapse, and encode with AVFoundation. Free on the Mac App Store."
     />
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png" />
     <link rel="apple-touch-icon" href="assets/icon-128.png" />
@@ -61,16 +61,17 @@
             decoding="async"
           />
         </p>
-        <p class="eyebrow">New in version 1.4</p>
-        <h1>Turn a folder of photos into a video</h1>
+        <p class="eyebrow">New in version 1.5</p>
+        <h1>Turn a folder of photos into a video or stills sequence</h1>
         <p class="lead">
           <strong>SISR</strong> (Simple Image Sequence Renderer) is a free, open-source
           <strong>native Mac</strong> app for photographers and creators — rewritten in
           SwiftUI with AVFoundation (no FFmpeg). Open a numbered stills folder, preview the
           sequence, crop and grade, then export <strong>MP4</strong>, <strong>MOV</strong>,
-          or <strong>GIF</strong> — with optional date overlays and sizes ready for
-          Instagram, HD, or 4K. Version 1.4 adds optional named shots and portable project
-          files, so you can save a look and recall it later.
+          <strong>GIF</strong>, or a new numbered <strong>image sequence</strong> — with
+          optional date overlays and sizes ready for Instagram, HD, or 4K. Version 1.5 adds
+          Image Sequence output: Match source, JPEG, PNG, HEIC, or TIFF stills in a folder,
+          numbered from 0001 by default.
         </p>
         <div class="btn-row">
           <a
@@ -176,9 +177,9 @@
           <article class="card">
             <h3>Encode with confidence</h3>
             <p>
-              H.264 (and more) with auto bitrates sized for 1080p and 4K, or open
-              <strong>Bitrate &amp; quality</strong> to override. Analyze deflicker first
-              and preview the balanced frames before you render.
+              H.264 (and more) with auto bitrates sized for 1080p and 4K, or choose
+              <strong>Image Sequence</strong> to write JPEG, PNG, HEIC, or TIFF stills.
+              Analyze deflicker first and preview the balanced frames before you render.
             </p>
           </article>
           <article class="card">

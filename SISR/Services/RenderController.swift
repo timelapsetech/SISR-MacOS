@@ -186,7 +186,9 @@ final class RenderController {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
-        panel.message = "Choose a folder for the rendered video (not the image sequence folder)."
+        panel.message = project.render.codec.isImageSequence
+            ? "Choose a folder for the rendered image sequence (not the source sequence folder)."
+            : "Choose a folder for the rendered video (not the image sequence folder)."
         panel.prompt = "Use Folder"
         if let movies = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first {
             panel.directoryURL = movies

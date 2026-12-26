@@ -3,7 +3,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-public enum StillImageFormat: String, CaseIterable, Sendable, Identifiable {
+public enum StillImageFormat: String, Codable, CaseIterable, Sendable, Identifiable {
     case png
     case jpeg
     case heic
@@ -67,13 +67,54 @@ public enum StillImageFormat: String, CaseIterable, Sendable, Identifiable {
 }
 
 public enum StillWriter {
+    /// Extract source EXIF/TIFF/GPS/IPTC metadata sanitized for a newly rendered pixel buffer
+    /// (normalizes orientation to 1 and updates EXIF pixel dimensions to match the output).
+    public static func preservedMetadata(
+        from sourceURL: URL,
+        outputWidth: Int,
+        outputHeight: Int
+    ) -> [CFString: Any]? {
+        let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let source = CGImageSourceCreateWithURL(sourceURL as CFURL, options as CFDictionary),
+              let raw = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        else {
+            return nil
+        }
+
+        var result: [CFString: Any] = [:]
+        result[kCGImagePropertyOrientation] = 1
+
+        if var exif = raw[kCGImagePropertyExifDictionary] as? [CFString: Any] {
+            exif[kCGImagePropertyExifPixelXDimension] = outputWidth
+            exif[kCGImagePropertyExifPixelYDimension] = outputHeight
+            result[kCGImagePropertyExifDictionary] = exif
+        }
+        if var tiff = raw[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
+            tiff[kCGImagePropertyTIFFOrientation] = 1
+            tiff.removeValue(forKey: kCGImagePropertyTIFFCompression)
+            result[kCGImagePropertyTIFFDictionary] = tiff
+        }
+        if let gps = raw[kCGImagePropertyGPSDictionary] as? [CFString: Any] {
+            result[kCGImagePropertyGPSDictionary] = gps
+        }
+        if let iptc = raw[kCGImagePropertyIPTCDictionary] as? [CFString: Any] {
+            result[kCGImagePropertyIPTCDictionary] = iptc
+        }
+        if let exifAux = raw[kCGImagePropertyExifAuxDictionary] as? [CFString: Any] {
+            result[kCGImagePropertyExifAuxDictionary] = exifAux
+        }
+
+        return result.count > 1 ? result : nil
+    }
+
     /// Write a rendered still. Existing files are replaced when the sandbox allows it.
     @discardableResult
     public static func write(
         _ image: CGImage,
         to url: URL,
         format: StillImageFormat,
-        quality: Double = 0.92
+        quality: Double = 0.92,
+        metadata: [CFString: Any]? = nil
     ) throws -> URL {
         let destinationURL: URL
         if format.matchesExtension(url.pathExtension) {
@@ -92,7 +133,7 @@ public enum StillWriter {
             throw RenderError.writerFailed("Could not create a still-image destination.")
         }
 
-        var properties: [CFString: Any] = [:]
+        var properties: [CFString: Any] = metadata ?? [:]
         if format.isLossy {
             properties[kCGImageDestinationLossyCompressionQuality] = min(1, max(0.1, quality))
         }

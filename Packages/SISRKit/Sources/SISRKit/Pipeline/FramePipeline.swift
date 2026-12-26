@@ -50,12 +50,25 @@ public struct FramePipelineInput: Sendable {
 
 public final class FramePipeline: @unchecked Sendable {
     private let context: CIContext
+    private let highPrecision: Bool
 
-    public init(context: CIContext? = nil) {
-        self.context = context ?? CIContext(options: [
-            .useSoftwareRenderer: false,
-            .cacheIntermediates: false,
-        ])
+    public init(context: CIContext? = nil, highPrecision: Bool = false) {
+        self.highPrecision = highPrecision
+        if let context {
+            self.context = context
+        } else if highPrecision {
+            self.context = CIContext(options: [
+                .useSoftwareRenderer: false,
+                .cacheIntermediates: false,
+                .workingFormat: CIFormat.RGBAf,
+                .highQualityDownsample: true,
+            ])
+        } else {
+            self.context = CIContext(options: [
+                .useSoftwareRenderer: false,
+                .cacheIntermediates: false,
+            ])
+        }
     }
 
     public var ciContext: CIContext { context }
@@ -129,6 +142,80 @@ public final class FramePipeline: @unchecked Sendable {
         return context.createCGImage(ci, from: rect)
     }
 
+    /// Maximum-fidelity CGImage render for image-sequence output:
+    /// - Bit-exact direct `CGImage` crop when only an axis-aligned integer crop applies.
+    /// - 32-bit float linear working space (`RGBAf`), exact integer 90°/flip matrices,
+    ///   1:1 scale bypass, edge-clamped Lanczos scaling, source color-space preservation,
+    ///   and 16-bit (`RGBA16`) output for lossless formats when source depth > 8 bits.
+    public func renderHighFidelityCGImage(
+        from input: FramePipelineInput,
+        preserveBitDepth: Bool
+    ) -> CGImage? {
+        let wantsOverlay = wantsBurnIn(input) && !input.compositionPreview && !input.showOriginal
+        let info = Self.inspectSourceImage(at: input.imageURL)
+
+        let canDirectCrop =
+            !input.showOriginal
+            && !input.compositionPreview
+            && !wantsOverlay
+            && input.adjustments.color.isIdentity
+            && input.adjustments.detail.isIdentity
+            && input.deflicker.isIdentity
+            && !input.crop.flipHorizontal
+            && !input.crop.flipVertical
+            && (((input.crop.rotationQuarterTurns % 4) + 4) % 4) == 0
+            && abs(input.crop.straightenDegrees) < 0.001
+            && info.orientation == 1
+
+        if canDirectCrop, let direct = directCropCGImage(url: input.imageURL, input: input) {
+            return direct
+        }
+
+        let sourceCI = loadCIImage(url: input.imageURL)
+        let outputColorSpace = resolvedOutputColorSpace(from: sourceCI?.colorSpace)
+        let ciFormat: CIFormat = (preserveBitDepth && info.bitsPerComponent > 8) ? .RGBA16 : .RGBA8
+
+        if wantsOverlay {
+            var overlayInput = input
+            overlayInput.overlay = .none
+            overlayInput.overlayText = ""
+            overlayInput.shotNameOverlayText = ""
+            guard let base = makeImage(from: overlayInput) else { return nil }
+            let rect = CGRect(origin: .zero, size: input.outputSize.cgSize)
+            guard let cg = createCGImage(
+                from: base,
+                rect: rect,
+                format: ciFormat,
+                colorSpace: outputColorSpace
+            ) else {
+                return nil
+            }
+            return OverlayRenderer.burnIn(
+                on: cg,
+                badges: OverlayRenderer.badges(
+                    overlay: input.overlay,
+                    overlayText: input.overlayText,
+                    shotName: input.shotNameOverlayText
+                ),
+                backgroundOpacity: input.overlayBackgroundOpacity
+            )
+        }
+
+        guard let ci = makeImage(from: input) else { return nil }
+        let rect: CGRect
+        if input.compositionPreview || input.showOriginal {
+            rect = ci.extent.integral
+        } else {
+            rect = CGRect(origin: .zero, size: input.outputSize.cgSize)
+        }
+        return createCGImage(
+            from: ci,
+            rect: rect,
+            format: ciFormat,
+            colorSpace: outputColorSpace
+        )
+    }
+
     /// Tiny progress thumbnail from an already-built CIImage (avoids a second full pipeline pass).
     public func renderProgressThumbnail(from image: CIImage, maxLongEdge: CGFloat = 240) -> CGImage? {
         let extent = image.extent
@@ -151,7 +238,7 @@ public final class FramePipeline: @unchecked Sendable {
         let scale = min(1, maxLongEdge / longEdge)
         let tw = max(1, Int((w * scale).rounded()))
         let th = max(1, Int((h * scale).rounded()))
-        let colorSpace = cgImage.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+        let colorSpace = resolvedOutputColorSpace(from: cgImage.colorSpace)
         guard let ctx = CGContext(
             data: nil,
             width: tw,
@@ -238,22 +325,121 @@ public final class FramePipeline: @unchecked Sendable {
         return CIImage(cgImage: cg)
     }
 
+    // MARK: - High-fidelity helpers
+
+    struct SourceImageInfo {
+        var pixelWidth: Int
+        var pixelHeight: Int
+        var bitsPerComponent: Int
+        var orientation: UInt32
+    }
+
+    static func inspectSourceImage(at url: URL) -> SourceImageInfo {
+        let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, options as CFDictionary),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        else {
+            return SourceImageInfo(pixelWidth: 0, pixelHeight: 0, bitsPerComponent: 8, orientation: 1)
+        }
+        let width = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+        let height = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+        let depth = (props[kCGImagePropertyDepth] as? NSNumber)?.intValue ?? 8
+        let orientation = (props[kCGImagePropertyOrientation] as? NSNumber)?.uint32Value ?? 1
+        return SourceImageInfo(
+            pixelWidth: width,
+            pixelHeight: height,
+            bitsPerComponent: depth,
+            orientation: orientation
+        )
+    }
+
+    private func directCropCGImage(url: URL, input: FramePipelineInput) -> CGImage? {
+        let srcOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, srcOptions as CFDictionary) else {
+            return nil
+        }
+        let decodeOptions: [CFString: Any] = [
+            kCGImageSourceShouldCache: false,
+            kCGImageSourceShouldCacheImmediately: false,
+        ]
+        guard let cg = CGImageSourceCreateImageAtIndex(source, 0, decodeOptions as CFDictionary) else {
+            return nil
+        }
+        let sourceSize = CGSize(width: cg.width, height: cg.height)
+        if input.crop.isFullFrameRect,
+           cg.width == input.outputSize.width,
+           cg.height == input.outputSize.height
+        {
+            return cg
+        }
+        let pixelRect = input.crop.pixelRect(sourceSize: sourceSize).integral
+        guard Int(pixelRect.width) == input.outputSize.width,
+              Int(pixelRect.height) == input.outputSize.height
+        else {
+            return nil
+        }
+        if Int(pixelRect.origin.x) == 0,
+           Int(pixelRect.origin.y) == 0,
+           Int(pixelRect.width) == cg.width,
+           Int(pixelRect.height) == cg.height
+        {
+            return cg
+        }
+        return cg.cropping(to: pixelRect)
+    }
+
+    private func resolvedOutputColorSpace(from sourceColorSpace: CGColorSpace?) -> CGColorSpace {
+        if let cs = sourceColorSpace, cs.model == .rgb, cs.supportsOutput {
+            return cs
+        }
+        return CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    }
+
+    private func createCGImage(
+        from image: CIImage,
+        rect: CGRect,
+        format: CIFormat,
+        colorSpace: CGColorSpace
+    ) -> CGImage? {
+        if let cg = context.createCGImage(image, from: rect, format: format, colorSpace: colorSpace) {
+            return cg
+        }
+        if format != .RGBA8,
+           let cg = context.createCGImage(image, from: rect, format: .RGBA8, colorSpace: colorSpace)
+        {
+            return cg
+        }
+        return context.createCGImage(image, from: rect)
+    }
+
     // MARK: - Stages
 
     private func applyOrientation(_ image: CIImage, crop: CropState) -> CIImage {
         var img = image
+        if img.extent.minX != 0 || img.extent.minY != 0 {
+            img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
+        }
         if crop.flipHorizontal {
-            img = img.transformed(by: CGAffineTransform(scaleX: -1, y: 1)
-                .translatedBy(x: -img.extent.width, y: 0))
+            img = img.transformed(by: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: img.extent.width, ty: 0))
         }
         if crop.flipVertical {
-            img = img.transformed(by: CGAffineTransform(scaleX: 1, y: -1)
-                .translatedBy(x: 0, y: -img.extent.height))
+            img = img.transformed(by: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: img.extent.height))
         }
+        // Exact integer matrices for 90° steps avoid trig rounding drift (cos(π/2) ≠ 0).
         let turns = ((crop.rotationQuarterTurns % 4) + 4) % 4
-        if turns != 0 {
-            img = img.transformed(by: CGAffineTransform(rotationAngle: -CGFloat(turns) * .pi / 2))
-            img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
+        switch turns {
+        case 1:
+            let w = img.extent.width
+            img = img.transformed(by: CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: w))
+        case 2:
+            let w = img.extent.width
+            let h = img.extent.height
+            img = img.transformed(by: CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: w, ty: h))
+        case 3:
+            let h = img.extent.height
+            img = img.transformed(by: CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: h, ty: 0))
+        default:
+            break
         }
         return img
     }
@@ -331,7 +517,9 @@ public final class FramePipeline: @unchecked Sendable {
     private func applyStraightenAndCrop(_ image: CIImage, crop: CropState) -> CIImage {
         let extent = image.extent
         let sourceSize = extent.size
-        let pixel = crop.pixelRect(sourceSize: sourceSize)
+        let pixel: CGRect = (highPrecision && crop.isFullFrameRect)
+            ? CGRect(origin: .zero, size: sourceSize)
+            : crop.pixelRect(sourceSize: sourceSize)
 
         // Crop center in CI coordinates (bottom-left origin).
         let ciCenter = CGPoint(
@@ -385,25 +573,34 @@ public final class FramePipeline: @unchecked Sendable {
         guard size.width > 0, size.height > 0 else { return image }
         let srcW = max(image.extent.width, 1)
         let srcH = max(image.extent.height, 1)
+        let target = CGRect(x: 0, y: 0, width: size.width, height: size.height)
+
+        let normalized = (image.extent.minX == 0 && image.extent.minY == 0)
+            ? image
+            : image.transformed(
+                by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY)
+            )
+
+        // Exact 1:1 pixel match — skip scaling completely so pixels stay untouched.
+        if abs(srcW - CGFloat(size.width)) < 0.5 && abs(srcH - CGFloat(size.height)) < 0.5 {
+            return normalized.cropped(to: target)
+        }
+
         let sx = CGFloat(size.width) / srcW
         let sy = CGFloat(size.height) / srcH
 
-        // Prefer Lanczos when enlarging so upscaled renders stay as sharp as possible.
-        if sx > 1.001 || sy > 1.001 {
+        // Prefer edge-clamped Lanczos when enlarging, or in high-precision mode for downscaling too.
+        if sx > 1.001 || sy > 1.001 || highPrecision {
             let filter = CIFilter.lanczosScaleTransform()
-            filter.inputImage = image
-            filter.scale = Float(min(sx, sy))
+            filter.inputImage = normalized.clampedToExtent()
+            filter.scale = Float(sy)
             filter.aspectRatio = Float(sx / sy)
             if let out = filter.outputImage {
-                let target = CGRect(x: 0, y: 0, width: size.width, height: size.height)
-                return out.transformed(by: CGAffineTransform(translationX: -out.extent.minX, y: -out.extent.minY))
-                    .cropped(to: target)
+                return out.cropped(to: target)
             }
         }
 
-        let scaled = image.transformed(by: CGAffineTransform(scaleX: sx, y: sy))
-        let target = CGRect(x: 0, y: 0, width: size.width, height: size.height)
+        let scaled = normalized.transformed(by: CGAffineTransform(scaleX: sx, y: sy))
         return scaled.cropped(to: target)
-            .transformed(by: CGAffineTransform(translationX: -scaled.extent.minX, y: -scaled.extent.minY))
     }
 }

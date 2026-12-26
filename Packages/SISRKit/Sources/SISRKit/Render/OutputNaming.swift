@@ -26,12 +26,14 @@ public enum OutputNaming {
             options.append("\(outputSize.width)x\(outputSize.height)")
         }
 
-        let stem = filenameStem(baseName: baseName, shotName: shotName, emptyFallback: nil)
+        let fallback: String? = settings.codec.isImageSequence ? "sequence" : nil
+        let stem = filenameStem(baseName: baseName, shotName: shotName, emptyFallback: fallback)
         let ext = settings.codec.fileExtension
-        if options.isEmpty {
-            return "\(stem).\(ext)"
+        let body = options.isEmpty ? stem : "\(stem)_\(options.joined(separator: "_"))"
+        if ext.isEmpty {
+            return body
         }
-        return "\(stem)_\(options.joined(separator: "_")).\(ext)"
+        return "\(body).\(ext)"
     }
 
     public static func outputURL(
@@ -48,7 +50,50 @@ public enum OutputNaming {
             shotName: shotName
         )
         guard let dir = settings.outputDirectoryPath else { return nil }
-        return URL(fileURLWithPath: dir).appendingPathComponent(name)
+        return URL(fileURLWithPath: dir).appendingPathComponent(
+            name,
+            isDirectory: settings.codec.isImageSequence
+        )
+    }
+
+    /// Zero-padding width for rendered image sequence frames.
+    /// Guarantees uniform digit width so the output directory scans back as a valid sequence.
+    public static func sequencePadWidth(
+        numbering: ImageSequenceNumbering,
+        frameCount: Int,
+        sourceNumberWidth: Int = 4,
+        maxSourceFrameNumber: Int? = nil
+    ) -> Int {
+        switch numbering {
+        case .sequential:
+            return max(4, String(max(1, frameCount)).count)
+        case .sourceNumbers:
+            let maxNum = max(1, maxSourceFrameNumber ?? frameCount)
+            return max(1, sourceNumberWidth, String(maxNum).count)
+        }
+    }
+
+    /// Frame filename inside a rendered image sequence folder: `<stem>_0001.<ext>`.
+    public static func sequenceFrameFilename(
+        baseName: String,
+        shotName: String? = nil,
+        frameNumber: Int,
+        pad: Int,
+        format: StillImageFormat
+    ) -> String {
+        var trimmedBase = baseName.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmedBase.hasSuffix("_") {
+            trimmedBase.removeLast()
+        }
+        var stem = filenameStem(baseName: trimmedBase, shotName: shotName, emptyFallback: "frame")
+        while stem.hasSuffix("_") {
+            stem.removeLast()
+        }
+        if stem.isEmpty {
+            stem = "frame"
+        }
+        let width = max(1, pad)
+        return String(format: "%@_%0\(width)d.%@", stem, frameNumber, format.fileExtension)
     }
 
     /// Default still name: `<base>_<options>_frameNNNN.<ext>`.

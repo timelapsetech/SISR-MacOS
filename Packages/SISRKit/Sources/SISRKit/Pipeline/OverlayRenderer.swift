@@ -102,17 +102,33 @@ public enum OverlayRenderer {
         let height = image.height
         guard width > 0, height > 0 else { return image }
 
-        let colorSpace = image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
-        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
-        guard let ctx = CGContext(
-            data: nil,
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bytesPerRow: 0,
-            space: colorSpace,
-            bitmapInfo: bitmapInfo
-        ) else {
+        let sourceSpace = image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+        let colorSpace: CGColorSpace = (sourceSpace.model == .rgb && sourceSpace.supportsOutput)
+            ? sourceSpace
+            : (CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB())
+        let use16Bit = image.bitsPerComponent > 8
+
+        func makeContext(bitsPerComponent: Int, bitmapInfo: UInt32) -> CGContext? {
+            CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: bitsPerComponent,
+                bytesPerRow: 0,
+                space: colorSpace,
+                bitmapInfo: bitmapInfo
+            )
+        }
+
+        let ctx: CGContext?
+        if use16Bit {
+            let info16 = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
+            ctx = makeContext(bitsPerComponent: 16, bitmapInfo: info16)
+                ?? makeContext(bitsPerComponent: 8, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        } else {
+            ctx = makeContext(bitsPerComponent: 8, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        }
+        guard let ctx else {
             return image
         }
 

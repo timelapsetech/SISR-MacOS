@@ -33,7 +33,7 @@ SLIDES = [
         "source": "01-main-workspace.png",
         "brand": True,
         "headline": "Turn photo sequences into video",
-        "sub": "Open a numbered folder of stills. Preview, crop, grade, and render MP4, MOV, or GIF on your Mac.",
+        "sub": "Open a numbered folder of stills. Preview, crop, grade, and render MP4, MOV, GIF, or a new stills sequence on your Mac.",
     },
     {
         "stem": "02-preview",
@@ -61,7 +61,7 @@ SLIDES = [
         "source": "01-main-workspace.png",
         "brand": False,
         "headline": "Three steps to a finished video",
-        "sub": "Open a numbered stills folder · Preview, crop, and grade · Render MP4, MOV, or GIF — built for timelapse and stop-motion.",
+        "sub": "Open a numbered stills folder · Preview, crop, and grade · Render MP4, MOV, GIF, or a stills sequence — built for timelapse and stop-motion.",
         "steps": ["Open sequence", "Frame & grade", "Render"],
     },
 ]

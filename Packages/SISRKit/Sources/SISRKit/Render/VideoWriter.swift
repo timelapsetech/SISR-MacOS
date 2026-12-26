@@ -188,6 +188,8 @@ public final class VideoWriter {
             codecType = .proRes422HQ
         case .gif:
             throw RenderError.writerFailed("GIF uses GIFWriter, not VideoWriter.")
+        case .imageSequence:
+            throw RenderError.writerFailed("Image Sequence uses ImageSequenceWriter, not VideoWriter.")
         }
 
         var settings: [String: Any] = [
